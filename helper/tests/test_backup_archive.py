@@ -20,10 +20,12 @@ spec = importlib.util.spec_from_file_location("sshvpn_backup", Path(__file__).pa
 backup = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(backup)
 
+SOURCE_KEY = "0123456789abcdef" * 6
+
 
 class BackupArchiveTests(unittest.TestCase):
     def make_archive(self, path, *, database=b"database rows", include_usage=True, accounts=None,
-                     format_version=2, corrupt=None):
+                     format_version=2, corrupt=None, secret=SOURCE_KEY):
         accounts = [] if accounts is None else accounts
         manifest = {
             "format": 2,
@@ -34,7 +36,7 @@ class BackupArchiveTests(unittest.TestCase):
             "manifest.json": json.dumps(manifest).encode(),
             "database.dump": database,
             "accounts.json": json.dumps(accounts).encode(),
-            "panel.env": b"DJANGO_SECRET_KEY=source-key\nDB_NAME=sshvpn\n",
+            "panel.env": b"DJANGO_SECRET_KEY=" + secret.encode() + b"\nDB_NAME=sshvpn\n",
             "usage.json": json.dumps({item["username"]: {
                 "up": 123, "down": 456, "last_up": 10, "last_down": 20, "uid": 1500
             } for item in accounts}).encode(),
@@ -67,8 +69,20 @@ class BackupArchiveTests(unittest.TestCase):
             extracted.mkdir()
             accounts, secret = backup.read_archive(path, extracted)
             self.assertEqual(accounts, [])
-            self.assertEqual(secret, "source-key")
+            self.assertEqual(secret, SOURCE_KEY)
             self.assertEqual((extracted / "database.dump").read_bytes(), b"database rows")
+
+    def test_secret_key_with_shell_syntax_is_rejected(self):
+        # panel.env is read by root scripts, so a restored key must be inert data.
+        for secret in ("a" * 40 + "$(touch /tmp/pwned)", "a" * 40 + "`id`", "a" * 40 + "'x", "short"):
+            with self.subTest(secret=secret), tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+                path = directory / "backup.tar.gz"
+                self.make_archive(path, format_version=6, secret=secret)
+                extracted = directory / "extracted"
+                extracted.mkdir()
+                with self.assertRaisesRegex(ValueError, "encryption key in this backup is invalid"):
+                    backup.read_archive(path, extracted)
 
     def test_missing_or_modified_data_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:

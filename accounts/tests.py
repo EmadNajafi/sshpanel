@@ -974,3 +974,11 @@ class InitialAdminTests(TestCase):
             with self.assertRaises(CommandError):
                 call_command("initial_admin", stdout=StringIO())
         self.assertFalse(get_user_model().objects.filter(username="emad").exists())
+
+
+class UnprotectedLoginRouteTests(TestCase):
+    def test_django_admin_login_is_not_exposed(self):
+        # Nginx rate-limits only the panel's own /login/ route; a second login
+        # form under the admin site would allow unthrottled password guessing.
+        self.assertEqual(Client().get("/internal-admin/login/").status_code, 404)
+        self.assertEqual(Client().post("/internal-admin/login/", {"username": "a", "password": "b"}).status_code, 404)

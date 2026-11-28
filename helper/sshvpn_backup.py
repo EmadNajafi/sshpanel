@@ -37,6 +37,9 @@ USERNAME = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 SAVED_NAME = re.compile(r"^sshpanel-(?:auto-)?\d{8}T\d{6}Z-[0-9a-f]{8}\.tar\.gz$")
 UPLOAD_NAME = re.compile(r"^restore-[0-9a-f]{32}\.tar\.gz$")
 BACKUP_TIME = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+# The installer generates a 96-character hex key. Only shell-inert characters
+# are accepted because the restored key is written into /etc/sshvpn/panel.env.
+SECRET_KEY = re.compile(r"[A-Za-z0-9_-]{32,256}\Z")
 LEGACY_MEMBERS = {"manifest.json", "database.dump", "panel.env", "accounts.json", "usage.json", "nginx.conf", "sshd_config"}
 MEMBERS_V4 = LEGACY_MEMBERS | {"backup_schedule.json"}
 MEMBERS_V5 = MEMBERS_V4 | {"site_access.json"}
@@ -201,6 +204,8 @@ def read_archive(path, directory):
     secret = next((line.split("=", 1)[1] for line in source_env.splitlines() if line.startswith("DJANGO_SECRET_KEY=")), None)
     if not secret:
         raise ValueError("The credential encryption key is missing.")
+    if not SECRET_KEY.fullmatch(secret):
+        raise ValueError("The credential encryption key in this backup is invalid.")
     usage = json.loads((directory / "usage.json").read_text())
     if not isinstance(usage, dict):
         raise ValueError("Traffic data is invalid.")
@@ -398,12 +403,15 @@ def restore(archive_name):
         os.chmod(temporary_env, 0o640)
         os.replace(temporary_env, ENV_FILE)
         # An older archive may predate tables used by the installed panel code.
-        run(
-            "/usr/sbin/runuser", "-u", "sshvpn-panel", "--", "/bin/bash", "-c",
-            "set -a; source /etc/sshvpn/panel.env; set +a; "
-            "cd /opt/ssh-vpn-panel; exec .venv/bin/python manage.py migrate --noinput",
-            timeout=120,
+        # Pass the environment as data; never let a shell evaluate panel.env.
+        migrate = subprocess.run(
+            ["/usr/sbin/runuser", "-u", "sshvpn-panel", "--",
+             "/opt/ssh-vpn-panel/.venv/bin/python", "manage.py", "migrate", "--noinput"],
+            cwd="/opt/ssh-vpn-panel", env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", **env_values()},
+            capture_output=True, timeout=120,
         )
+        if migrate.returncode:
+            raise RuntimeError(f"migrate failed: {migrate.stderr.decode(errors='replace')[:300]}")
         run("/usr/local/sbin/sshvpnctl", "usage-sync", timeout=30)
         schedule_file = directory / "backup_schedule.json"
         if schedule_file.exists():

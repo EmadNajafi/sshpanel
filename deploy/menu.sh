@@ -1,9 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ $EUID -ne 0 ]]; then echo "Run with sudo." >&2; exit 1; fi
-set -a
-source /etc/sshvpn/panel.env
-set +a
+# Read KEY=VALUE lines from panel.env as literal data. The file is also a
+# systemd EnvironmentFile and can contain values restored from backups, so it
+# must never be evaluated by the shell with `source`.
+load_panel_env() {
+  local env_file="${1:-/etc/sshvpn/panel.env}" line key value
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -z "$line" || "$line" == \#* || "$line" != *=* ]] && continue
+    key="${line%%=*}"
+    value="${line#*=}"
+    [[ "$key" =~ ^[A-Z_][A-Z0-9_]*$ ]] || continue
+    printf -v "$key" '%s' "$value"
+    export "$key"
+  done < "$env_file"
+}
+load_panel_env
 
 panel_url() {
   local scheme=http port="${PANEL_HTTP_PORT:-80}" default_port=80
