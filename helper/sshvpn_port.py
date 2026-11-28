@@ -33,6 +33,42 @@ def effective_ports():
     return ports
 
 
+PORT_CACHE = Path("/run/sshvpn-policy/ssh-ports.json")
+
+
+def _config_signature():
+    """Change marker for the SSH configuration files that decide the listener ports."""
+    signature = []
+    for path in [CONFIG, *sorted(CONFIG.parent.glob("sshd_config.d/*.conf"))]:
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            continue
+        signature.append([str(path), info.st_mtime_ns, info.st_size, info.st_ino])
+    return signature
+
+
+def cached_effective_ports():
+    """effective_ports() without starting sshd -T while the configuration is unchanged."""
+    signature = _config_signature()
+    try:
+        cached = json.loads(PORT_CACHE.read_text(encoding="utf-8"))
+        if cached["signature"] == signature and cached["ports"]:
+            return cached["ports"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    ports = effective_ports()
+    try:
+        PORT_CACHE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        descriptor, temporary = tempfile.mkstemp(prefix=".ssh-ports-", dir=PORT_CACHE.parent)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
+            json.dump({"signature": signature, "ports": ports}, output)
+        os.replace(temporary, PORT_CACHE)
+    except OSError:
+        pass  # The cache is only an optimization.
+    return ports
+
+
 def current_state():
     if not STATE.exists():
         return None
@@ -40,7 +76,7 @@ def current_state():
 
 
 def current_port():
-    ports = effective_ports()
+    ports = cached_effective_ports()
     state = current_state()
     if state is not None and state["old"] in ports:
         return state["old"]

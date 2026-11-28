@@ -912,6 +912,19 @@ class AccountViewsTests(TestCase):
 
 
 class SystemMetricsTests(TestCase):
+    def setUp(self):
+        patcher = patch("accounts.system_metrics._last_cpu_sample", None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    @patch("accounts.system_metrics.time.sleep")
+    @patch("accounts.system_metrics.time.monotonic", side_effect=[100.0, 100.25, 115.0])
+    @patch("accounts.system_metrics._cpu_times", side_effect=[(100, 80), (200, 100), (1200, 900)])
+    def test_later_refresh_reuses_previous_sample_without_waiting(self, samples, clock, pause):
+        self.assertEqual(_cpu_metric()["percent"], 80)
+        self.assertEqual(_cpu_metric()["percent"], 20)
+        pause.assert_called_once()
+
     @patch("accounts.system_metrics.time.sleep")
     @patch("accounts.system_metrics._cpu_times", side_effect=[(100, 80), (200, 100)])
     def test_cpu_usage_from_two_samples(self, samples, pause):
