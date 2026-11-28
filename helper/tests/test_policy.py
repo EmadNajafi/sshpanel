@@ -81,9 +81,18 @@ class PolicyTests(unittest.TestCase):
     def test_traffic_quota_denies_new_connection(self):
         policy.write_policy("alice", 2000, 2, traffic_limit_bytes=1024)
         with patch.object(policy, "process_start_time", return_value="one"), \
-             patch.object(usage, "snapshot", return_value={"alice": {"upload_bytes": 600, "download_bytes": 424}}):
+             patch.object(usage, "read_totals", return_value={"alice": {"upload_bytes": 600, "download_bytes": 424}}), \
+             patch.object(usage, "snapshot") as snapshot:
             self.assertFalse(policy.admit_connection("alice", 101, now=1000))
+        snapshot.assert_not_called()  # Two counters are read instead of a locked full snapshot.
         self.assertEqual(json.loads(policy.lease_path("alice").read_text() or "[]"), [])
+
+    def test_traffic_quota_falls_back_to_snapshot_before_counters_exist(self):
+        policy.write_policy("alice", 2000, 2, traffic_limit_bytes=1024)
+        with patch.object(policy, "process_start_time", return_value="one"), \
+             patch.object(usage, "read_totals", return_value=None), \
+             patch.object(usage, "snapshot", return_value={"alice": {"upload_bytes": 10, "download_bytes": 0}}):
+            self.assertTrue(policy.admit_connection("alice", 101, now=1000))
 
     def test_records_ip_on_live_lease_without_duplicating_connection(self):
         policy.write_policy("alice", 2000, 2)
@@ -137,8 +146,7 @@ class UsageResetTests(unittest.TestCase):
         state = {"alice": {"up": 800, "down": 1200, "last_up": 400, "last_down": 600}}
         with patch.object(usage, "_locked", side_effect=lambda action: action()), \
              patch.object(usage, "_read_state", return_value=state), \
-             patch.object(usage, "_sync", return_value={"alice": 1001}), \
-             patch.object(usage, "table_data", return_value=[]), \
+             patch.object(usage, "_sync", return_value=({"alice": 1001}, [])), \
              patch.object(usage, "_counter_values", return_value={"up_alice": 950, "down_alice": 1350}), \
              patch.object(usage, "_save_state") as save:
             usage.reset_account("alice")
@@ -155,10 +163,12 @@ class QuotaSweepTests(unittest.TestCase):
                  patch.object(ctl, "managed_user"), \
                  patch.object(ctl.grp, "getgrnam", return_value=types.SimpleNamespace(gr_gid=1001), create=True), \
                  patch.object(ctl, "read_policy", return_value={"expires_at": None, "traffic_limit_bytes": 1024}), \
-                 patch.object(ctl, "usage_snapshot", return_value={"alice": {"upload_bytes": 600, "download_bytes": 424}}), \
+                 patch.object(ctl, "read_usage_totals", return_value={"alice": {"upload_bytes": 600, "download_bytes": 424}}), \
+                 patch.object(ctl, "usage_snapshot") as snapshot, \
                  patch.object(ctl, "run") as run:
                 ctl.sweep_expired_accounts()
             run.assert_called_once_with("/usr/bin/pkill", "-KILL", "-u", "alice", ok=(0, 1))
+            snapshot.assert_not_called()
 
 
 if __name__ == "__main__":

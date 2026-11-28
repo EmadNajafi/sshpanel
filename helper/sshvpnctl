@@ -15,7 +15,7 @@ from sshvpn_policy import (
 )
 from sshvpn_port import current_port, current_state, stage_port, finalize_port, cancel_port
 from sshvpn_web import stage_change as stage_web_change, status as web_status
-from sshvpn_usage import snapshot as usage_snapshot, reset_account as reset_usage_account, remove_account as remove_usage_account
+from sshvpn_usage import read_totals as read_usage_totals, snapshot as usage_snapshot, reset_account as reset_usage_account, remove_account as remove_usage_account
 
 
 ALLOWED = {"create", "disable", "enable", "delete", "password", "update", "usage-reset"}
@@ -104,7 +104,10 @@ def sweep_expired_accounts():
         if policy["traffic_limit_bytes"] is not None:
             if current_usage is None:
                 try:
-                    current_usage = usage_snapshot()
+                    # Read-only counters; sshvpn-usage.timer saves the snapshot.
+                    current_usage = read_usage_totals()
+                    if current_usage is None:
+                        current_usage = usage_snapshot()
                 except (OSError, RuntimeError, ValueError):
                     current_usage = False  # Disconnect metered sessions if counters cannot be trusted.
             if current_usage is False:
