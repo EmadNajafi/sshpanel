@@ -8,6 +8,7 @@ if ! grep -q '^ID=ubuntu$' /etc/os-release || ! grep -q '^VERSION_ID="24.04"$' /
 fi
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$repo_dir/deploy/install-helpers.sh"
 if [[ "$repo_dir" == /opt/ssh-vpn-panel ]]; then
   echo "Run this upgrade from a separate Git checkout, not the live installation." >&2; exit 1
 fi
@@ -21,9 +22,7 @@ fi
 /usr/sbin/sshd -t
 
 # Preserve the live configuration, application code, and database before copying files.
-set -a
-source /etc/sshvpn/panel.env
-set +a
+load_panel_env
 backup_dir="/var/backups/sshvpn-panel/upgrade-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 install -d -m 0700 -o root -g root "$backup_dir"
 cp -a /etc/sshvpn/panel.env "$backup_dir/panel.env"
@@ -79,11 +78,13 @@ if grep -q '^VPN_SSH_PORT=' /etc/sshvpn/panel.env; then
 else
   printf 'VPN_SSH_PORT=%s\n' "$vpn_port" >> /etc/sshvpn/panel.env
 fi
+# Earlier catch-all setup reset this directory to root:root, which stopped the
+# panel user (Telegram bot) from reading panel.env. Repair it on every upgrade.
+chown root:sshvpn-panel /etc/sshvpn
+chmod 0750 /etc/sshvpn
 chown root:sshvpn-panel /etc/sshvpn/panel.env
 chmod 0640 /etc/sshvpn/panel.env
-set -a
-source /etc/sshvpn/panel.env
-set +a
+load_panel_env
 
 install -m 0755 -o root -g root /opt/ssh-vpn-panel/helper/sshvpnctl /usr/local/sbin/sshvpnctl
 install -m 0755 -o root -g root /opt/ssh-vpn-panel/helper/sshvpn_backup.py /usr/local/sbin/sshvpn-backup

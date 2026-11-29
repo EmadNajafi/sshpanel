@@ -1,6 +1,7 @@
 """Dedicated VPN SSH listener: port changes and main-port access."""
 
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -12,6 +13,37 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import sshvpn_port as port  # noqa: E402
 
 TEMPLATE = (Path(__file__).resolve().parents[2] / "deploy" / "sshvpn_sshd_config").read_text()
+
+class ListenerPortCacheTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.main_config = self.root / "sshd_config"
+        self.main_config.write_text("Port 5656\n")
+        self.vpn_config = self.root / "sshvpn_sshd_config"
+        self.vpn_config.write_text("Port 2222\n")
+        for name, value in (("PORT_CACHE", self.root / "run" / "ssh-ports.json"),
+                            ("MAIN_CONFIG", self.main_config), ("CONFIG", self.vpn_config)):
+            patcher = patch.object(port, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_cache_covers_both_listeners_and_skips_sshd_until_a_config_changes(self):
+        with patch.object(port, "main_ports", return_value=[5656]) as sshd:
+            self.assertEqual(port.cached_listener_ports(), [2222, 5656])
+            self.assertEqual(port.cached_listener_ports(), [2222, 5656])
+            self.assertEqual(sshd.call_count, 1)
+            self.vpn_config.write_text("Port 2233\n")
+            os.utime(self.vpn_config, ns=(1, 1))
+            self.assertEqual(port.cached_listener_ports(), [2233, 5656])
+            self.assertEqual(sshd.call_count, 2)
+
+    def test_main_port_alone_when_vpn_listener_is_not_installed(self):
+        self.vpn_config.unlink()
+        with patch.object(port, "main_ports", return_value=[5656]):
+            self.assertEqual(port.cached_listener_ports(), [5656])
+
 
 
 class PortFileTests(unittest.TestCase):

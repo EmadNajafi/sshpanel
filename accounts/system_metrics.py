@@ -22,10 +22,23 @@ def _cpu_times():
     return sum(counters), counters[3] + counters[4]
 
 
-def _cpu_metric(sample_delay=0.75):
-    before_total, before_idle = _cpu_times()
-    time.sleep(sample_delay)
+# Each panel process keeps its previous /proc/stat reading, so a refresh
+# compares against the last one instead of sleeping inside the request.
+_last_cpu_sample = None
+MAX_SAMPLE_AGE = 300
+
+
+def _cpu_metric(sample_delay=0.25):
+    global _last_cpu_sample
+    previous = _last_cpu_sample
+    now = time.monotonic()
+    if previous is None or not 0.1 <= now - previous[0] <= MAX_SAMPLE_AGE:
+        previous = (now, *_cpu_times())
+        time.sleep(sample_delay)  # First reading in this process only.
+        now = time.monotonic()
     after_total, after_idle = _cpu_times()
+    _last_cpu_sample = (now, after_total, after_idle)
+    before_total, before_idle = previous[1], previous[2]
     total = after_total - before_total
     used = total - (after_idle - before_idle)
     percent = round(max(0.0, min(100.0, 100.0 * used / total)), 1) if total > 0 else None
@@ -58,7 +71,7 @@ def _disk_metric():
     }
 
 
-def get_system_metrics(*, cpu_sample_delay=0.75):
+def get_system_metrics(*, cpu_sample_delay=0.25):
     result = {}
     for name, collector in (("cpu", lambda: _cpu_metric(cpu_sample_delay)),
                             ("memory", _memory_metric), ("disk", _disk_metric)):

@@ -46,7 +46,11 @@ if ! nginx -t; then
 fi
 
 if (( disabled_default )); then
-  install -d -m 0750 -o root -g root /etc/sshvpn
+  # The installer owns /etc/sshvpn as root:sshvpn-panel so the panel can read
+  # panel.env. Only create it when missing; `install -d` would reset the group.
+  if [[ ! -d /etc/sshvpn ]]; then
+    install -d -m 0750 -o root -g root /etc/sshvpn
+  fi
   printf '%s\n' "$default_site" > "$marker"
   chmod 0600 "$marker"
 fi

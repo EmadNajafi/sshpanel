@@ -71,6 +71,54 @@ def main_ports():
     return ports
 
 
+PORT_CACHE = Path("/run/sshvpn-policy/ssh-ports.json")
+MAIN_CONFIG = Path("/etc/ssh/sshd_config")
+
+
+def _config_signature():
+    """Change marker for every file that decides a listener port: the main
+    sshd configuration, its drop-ins, and the dedicated VPN listener."""
+    signature = []
+    for path in [MAIN_CONFIG, *sorted(MAIN_CONFIG.parent.glob("sshd_config.d/*.conf")), CONFIG]:
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            continue
+        signature.append([str(path), info.st_mtime_ns, info.st_size, info.st_ino])
+    return signature
+
+
+def listener_ports():
+    """TCP ports of the main SSH service and of the dedicated VPN listener."""
+    ports = set(main_ports())
+    if CONFIG.is_file():
+        ports.update(configured_ports())
+    if not ports:
+        raise ValueError("Could not find the current SSH ports.")
+    return sorted(ports)
+
+
+def cached_listener_ports():
+    """listener_ports() without starting sshd -T while the configuration is unchanged."""
+    signature = _config_signature()
+    try:
+        cached = json.loads(PORT_CACHE.read_text(encoding="utf-8"))
+        if cached["signature"] == signature and cached["ports"]:
+            return cached["ports"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    ports = listener_ports()
+    try:
+        PORT_CACHE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        descriptor, temporary = tempfile.mkstemp(prefix=".ssh-ports-", dir=PORT_CACHE.parent)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
+            json.dump({"signature": signature, "ports": ports}, output)
+        os.replace(temporary, PORT_CACHE)
+    except OSError:
+        pass  # The cache is only an optimization.
+    return ports
+
+
 def current_state():
     if not STATE.exists():
         return None
