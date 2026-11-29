@@ -26,8 +26,9 @@ from . import operations as ops
 from . import services
 from .api_tokens import TokenError, authenticate
 from .backups import BACKUP_DIR, BACKUP_NAME, UPLOAD_DIR, BackupError, call_backup, list_backups, save_upload
+from .client_links import ConnectionHostError, connection_host, npv_link, qr_svg, save_connection_host
 from .isp import lookup_isp
-from .models import ApiToken, AuditEvent, PanelAppearance, TelegramBotConfig, VpnAccount
+from .models import ApiToken, AuditEvent, ClientConnection, PanelAppearance, TelegramBotConfig, VpnAccount
 from .password_policy import is_default_password
 from .secrets import decrypt_bot_token, decrypt_password, encrypt_bot_token
 from .system_metrics import get_system_metrics
@@ -212,11 +213,16 @@ def iso(value):
 
 
 def connection_info():
-    return {"host": settings.ALLOWED_HOSTS[0], "ssh_port": services.get_ssh_port(),
+    return {"host": connection_host(), "ssh_port": services.get_ssh_port(),
             "udpgw_port": settings.VPN_UDPGW_PORT}
 
 
-def serialize_account(account, usage, now, *, include_password=False, position=None):
+def account_npv_link(username, password, connection):
+    return npv_link(username, password, connection["host"], connection["ssh_port"], connection["udpgw_port"])
+
+
+def serialize_account(account, usage, now, *, include_password=False, position=None, connection=None):
+    """`connection` (from connection_info) adds npv_link when the password is included."""
     entry = usage.get(account.username) if usage is not None else None
     if usage is not None and entry is None:
         entry = {"upload_bytes": 0, "download_bytes": 0, "total_bytes": 0, "connections": 0, "ips": []}
@@ -244,6 +250,8 @@ def serialize_account(account, usage, now, *, include_password=False, position=N
         data["position"] = position
     if include_password:
         data["password"] = decrypt_password(account.password_ciphertext)
+        if connection is not None:
+            data["npv_link"] = account_npv_link(account.username, data["password"], connection)
     return data
 
 
@@ -258,9 +266,10 @@ def wants_password(context):
     return "password" in include
 
 
-def account_detail(context, account, *, include_password=False):
+def account_detail(context, account, *, include_password=False, connection=None):
     usage = ops.usage_snapshot()
-    return serialize_account(account, usage, timezone.now(), include_password=include_password)
+    return serialize_account(account, usage, timezone.now(), include_password=include_password,
+                             connection=connection)
 
 
 def run_account_action(context, username, action, operation):
@@ -349,6 +358,7 @@ def list_accounts(context):
     accounts = list(ops.ordered_accounts(VpnAccount.objects.select_related("referred_by")))
     usage = ops.usage_snapshot()
     now = timezone.now()
+    connection = connection_info()
     if status in ("online", "offline") and usage is None:
         raise ops.OperationError("Live connection data is unavailable right now.", status=503,
                                  code="usage_unavailable")
@@ -358,7 +368,8 @@ def list_accounts(context):
                 account.username, account.referral_code, account.referral_note,
                 account.referred_by.username if account.referred_by_id else "")):
             continue
-        data = serialize_account(account, usage, now, include_password=include_password, position=position)
+        data = serialize_account(account, usage, now, include_password=include_password, position=position,
+                                 connection=connection)
         if status == "inactive" and data["status"] not in ("disabled", "expired", "traffic_exhausted"):
             continue
         if status == "online" and not data["online"]:
@@ -369,7 +380,7 @@ def list_accounts(context):
             continue
         items.append(data)
     return {"total": len(items), "limit": limit, "offset": offset, "items": items[offset:offset + limit],
-            "connection": connection_info(), "usage_available": usage is not None}
+            "connection": connection, "usage_available": usage is not None}
 
 
 @route("accounts", "POST", ACCOUNTS,
@@ -386,8 +397,9 @@ def create_account(context):
             context.audit(username, "create", False)
         raise
     context.audit(account.username, "create", True)
-    data = account_detail(context, account, include_password=True)
-    data["connection"] = connection_info()
+    connection = connection_info()
+    data = account_detail(context, account, include_password=True, connection=connection)
+    data["connection"] = connection
     return data, 201
 
 
@@ -400,15 +412,17 @@ def bulk_create(context):
     result = ops.bulk_create(context.actor, context.body,
                              on_result=lambda name, ok: context.audit(name, "create", ok))
     now = timezone.now()
+    connection = connection_info()
     created = []
     for account, password in result.created:
         data = serialize_account(account, None, now)
         data["password"] = password
+        data["npv_link"] = account_npv_link(account.username, password, connection)
         created.append(data)
     body = {"requested": context.body["count"], "created_count": len(created), "created": created,
             "failure": None if result.failure is None else {"username": result.failed_username,
                                                              "message": result.failure},
-            "connection": connection_info()}
+            "connection": connection}
     return body, (201 if result.failure is None else 207)
 
 
@@ -475,8 +489,9 @@ def get_account(context, username):
     include_password = wants_password(context)
     ops.sync_activation()
     account = ops.get_account(username)
-    data = account_detail(context, account, include_password=include_password)
-    data["connection"] = connection_info()
+    connection = connection_info()
+    data = account_detail(context, account, include_password=include_password, connection=connection)
+    data["connection"] = connection
     return data
 
 
@@ -539,6 +554,30 @@ def reset_traffic(context, username):
 def reveal_password(context, username):
     account = ops.get_account(username)
     return {"username": account.username, "password": decrypt_password(account.password_ciphertext)}
+
+
+@route("accounts/<str:username>/npv", "GET", ACCOUNTS,
+       "NPV Tunnel import link (npvt-ssh://) for the account. Query: qr=svg to also get an inline SVG QR code.",
+       "Accounts")
+def npv_account_link(context, username):
+    account = ops.get_account(username)
+    want_qr = context.query("qr", "")
+    if want_qr not in ("", "svg"):
+        raise ops.OperationError("qr must be svg.", fields={"qr": "invalid"})
+    password = decrypt_password(account.password_ciphertext)
+    if not password:
+        raise ops.OperationError("The password is unavailable; set a new password first.", status=409,
+                                 code="password_unavailable")
+    connection = connection_info()
+    link = account_npv_link(account.username, password, connection)
+    body = {"username": account.username, "npv_link": link, "connection": connection}
+    if want_qr:
+        try:
+            body["qr_svg"] = qr_svg(link)
+        except ImportError as exc:
+            raise ops.OperationError("QR codes need the segno package on the server.", status=503,
+                                     code="qr_unavailable") from exc
+    return body
 
 
 @route("accounts/<str:username>/password", "PUT", ACCOUNTS,
@@ -810,6 +849,34 @@ def web_settings_set(context):
     context.audit("server", "web-stage", True)
     new_url = result.get("url") if isinstance(result, dict) else None
     return {"new_url": new_url, "new_api_base": (new_url.rstrip("/") + "/api/v1/") if new_url else None}
+
+
+def connection_address_state():
+    configured = ClientConnection.objects.filter(pk=1).values_list("host", flat=True).first() or ""
+    return {"host": connection_host(), "configured": configured or None, "panel_host": settings.ALLOWED_HOSTS[0]}
+
+
+@route("settings/connection", "GET", READ,
+       "Address VPN clients connect to (used in connection details and NPV Tunnel links).", "Settings")
+def connection_get(context):
+    return connection_address_state()
+
+
+@route("settings/connection", "PUT", FULL,
+       "Set the address VPN clients connect to. Body: host (domain or IP; empty or null to use the panel "
+       "address).", "Settings")
+def connection_set(context):
+    only_fields(context.body, "host")
+    require_fields(context.body, "host")
+    host = context.body["host"]
+    if host is not None and not isinstance(host, str):
+        raise ops.OperationError("host must be a string or null.", fields={"host": "invalid"})
+    try:
+        save_connection_host(host or "")
+    except ConnectionHostError as exc:
+        raise ops.OperationError(str(exc), fields={"host": "invalid"}) from exc
+    context.audit("server", "connection-host", True)
+    return connection_address_state()
 
 
 @route("settings/language", "GET", READ, "Panel interface language.", "Settings")

@@ -1,13 +1,14 @@
 {% extends 'base.html' %}
 {% load static %}
 {% block title %}Overview · SSH VPN Panel{% endblock %}
-{% block scripts %}<script src="{% static 'dashboard.js' %}?v=21" defer></script>{% endblock %}
+{% block scripts %}<script src="{% static 'dashboard.js' %}?v=22" defer></script>{% endblock %}
 {% block content %}
 <svg class="action-icon-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
   <symbol id="action-edit" viewBox="0 0 24 24"><path d="m4 16-.5 4.5L8 20l11-11-4-4L4 16Zm9.5-9.5 4 4M13 20h7"/></symbol>
   <symbol id="action-extend" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-9 3v6m-3-3h6"/></symbol>
   <symbol id="action-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.7L4 9m0-5v5h5m3-2v5l3 2"/></symbol>
   <symbol id="action-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="action-qr" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/></symbol>
   <symbol id="action-reorder" viewBox="0 0 24 24"><path d="M4 6h9M4 12h9M4 18h9m5-13v14m-3-11 3-3 3 3m-6 8 3 3 3-3"/></symbol>
   <symbol id="action-pause" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 8v8m6-8v8"/></symbol>
   <symbol id="action-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4V8Z"/></symbol>
@@ -30,7 +31,7 @@
 </div>
 
 <div class="dashboard-grid">
-  <section class="panel accounts-panel" data-usage-url="{% url 'account_usage' %}" data-ssh-port="{{ vpn_ssh_port }}">
+  <section class="panel accounts-panel" data-usage-url="{% url 'account_usage' %}" data-ssh-port="{{ vpn_ssh_port }}" data-ssh-host="{{ vpn_host }}">
     <div class="panel-heading">
       <div><p class="eyebrow">YOUR USERS</p><h2>VPN accounts</h2></div>
       <div class="account-heading-actions">
@@ -88,6 +89,7 @@
                 <button class="action-button action-button-extend" type="button" data-extend-account data-action="{% url 'extend_account' account.pk %}" data-username="{{ account.username }}" aria-label="Extend {{ account.username }}" title="Extend validity"><svg><use href="#action-extend"/></svg></button>
                 <form method="post" action="{% url 'reset_account_traffic' account.pk %}" onsubmit="return panelConfirm('Reset traffic for {{ account.username|escapejs }}?')">{% csrf_token %}<button class="action-button" type="submit" aria-label="Reset traffic for {{ account.username }}" title="Reset traffic"><svg><use href="#action-reset"/></svg></button></form>
                 <button class="action-button" type="button" data-copy-account data-password-url="{% url 'account_password' account.pk %}" data-connections="{{ account.max_connections|default_if_none:'' }}" aria-label="Copy connection details for {{ account.username }}" title="Copy connection details"><svg><use href="#action-copy"/></svg></button>
+                <button class="action-button" type="button" data-npv-account data-npv-url="{% url 'account_npv' account.pk %}" aria-label="NPV Tunnel link for {{ account.username }}" title="NPV Tunnel link"><svg><use href="#action-qr"/></svg></button>
                 {% if account.enabled %}<form method="post" action="{% url 'disable_account' account.pk %}">{% csrf_token %}<button class="action-button" type="submit" aria-label="Disable {{ account.username }}" title="Disable"><svg><use href="#action-pause"/></svg></button></form>
                 {% elif not account.is_expired %}<form method="post" action="{% url 'enable_account' account.pk %}">{% csrf_token %}<button class="action-button" type="submit" aria-label="Enable {{ account.username }}" title="Enable"><svg><use href="#action-play"/></svg></button></form>{% endif %}
                 <form method="post" action="{% url 'delete_account' account.pk %}" onsubmit="return panelConfirm('Delete {{ account.username|escapejs }}?')">{% csrf_token %}<button class="action-button action-button-danger" type="submit" aria-label="Delete {{ account.username }}" title="Delete"><svg><use href="#action-delete"/></svg></button></form>
@@ -159,6 +161,15 @@
   <div class="dialog-heading"><div><p class="eyebrow">CONNECTION DETAILS</p><h2 id="copy-dialog-title">Copy manually</h2></div><button type="button" class="dialog-close" data-close-dialog aria-label="Close">×</button></div>
   <p class="panel-description">Automatic clipboard access is unavailable in this browser. Select and copy the details below.</p>
   <textarea class="copy-details-text" data-copy-details readonly aria-label="Connection details"></textarea>
+</dialog>
+
+<dialog id="npv-dialog" class="account-dialog" aria-labelledby="npv-dialog-title">
+  <div class="dialog-heading"><div><p class="eyebrow">NPV TUNNEL</p><h2 id="npv-dialog-title"><bdi data-npv-name></bdi> import link</h2></div><button type="button" class="dialog-close" data-close-dialog aria-label="Close">×</button></div>
+  <p class="panel-description">Paste this link in NPV Tunnel or scan the QR code with the phone. It contains the password; send it only to this user.</p>
+  <div class="npv-qr" data-npv-qr></div>
+  <textarea class="copy-details-text npv-link-text" data-npv-link readonly dir="ltr" aria-label="NPV Tunnel link"></textarea>
+  <p class="settings-field-note" dir="ltr" data-npv-target></p>
+  <div class="dialog-actions"><button type="button" class="button button-primary" data-npv-copy>Copy link</button></div>
 </dialog>
 
 <dialog id="sessions-dialog" class="account-dialog" aria-labelledby="sessions-dialog-title">
