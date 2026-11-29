@@ -142,7 +142,7 @@ class PanelTests(TestCase):
         self.client = Client(HTTP_HOST="localhost")
         self.client.force_login(self.admin)
         self.helper = FakeHelper()
-        for target in ("accounts.services.call_helper", "accounts.views.call_helper", "accounts.telegram_bot.call_helper"):
+        for target in ("accounts.services.call_helper", "accounts.views.call_helper"):
             patcher = patch(target, side_effect=self.helper)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -203,18 +203,6 @@ class PanelTests(TestCase):
             self.assertEqual(decode_rocket_link(item["rocket_link"])["5"], item["password"])
             self.assertContains(response, item["npv_link"])
             self.assertContains(response, item["rocket_link"])
-
-    def test_telegram_user_text_includes_links(self):
-        from accounts.telegram_bot import user_text
-        from .client_links import decode_rocket_link
-        save_connection_host("ir.example.com")
-        text = user_text("alice")
-        self.assertIn("هاست: ir.example.com", text)
-        lines = text.split("\n")
-        npv = next(line for line in lines if line.startswith("npvt-ssh://"))
-        rocket = next(line for line in lines if line.startswith("https://rcktnl.site/i/"))
-        self.assertEqual(decode_npv_link(npv)["sshPassword"], "secret-1")
-        self.assertEqual(decode_rocket_link(rocket)["2"], "ir.example.com")
 
     def test_dialog_endpoint_returns_both_apps(self):
         from .client_links import decode_rocket_link

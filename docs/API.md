@@ -1,6 +1,6 @@
 # SSH VPN Panel REST API (v1)
 
-The API lets other applications (a shop, a reseller bot, a monitoring script) do everything the panel and its Telegram bot can do: create and manage VPN accounts, read live usage, and manage server settings and backups.
+The API lets other applications (a shop, a reseller bot, a monitoring script) do everything the panel can do: create and manage VPN accounts, read live usage, and manage server settings and backups.
 
 - **Base URL:** `http(s)://PANEL_HOST[:PORT]/PRIVATE_PATH/api/v1/`. **Settings → API** shows the exact address.
 - **Format:** JSON request and response bodies (`Content-Type: application/json`). The exceptions are backup downloads and backup uploads.
@@ -29,7 +29,7 @@ Each level includes everything in the levels before it.
 |---|---|
 | `read` | View accounts (without passwords), usage, live connections, server status, the audit log, and the SSH and web settings. |
 | `accounts` | Everything in `read`, plus create, edit, extend, enable, disable, delete and reorder accounts, reset traffic, and view or change VPN passwords. |
-| `full` | Everything in `accounts`, plus backups (list, create, download, delete, schedule, restore), SSH port changes, web address, Telegram bot, panel language, and the token owner's own panel password. |
+| `full` | Everything in `accounts`, plus backups (list, create, download, delete, schedule, restore), SSH port changes, web address, panel language, and the token owner's own panel password. |
 
 Choose the lowest level the application needs. A `full` token can download backups, which contain every password and the panel's secret key.
 
@@ -48,10 +48,10 @@ Every error uses the same envelope and an HTTP status:
 | 403 | `forbidden`, `insufficient_scope`, `wrong_password` | The IP address is not allowed, or the token's access level is too low. |
 | 404 | `not_found` | Unknown account, backup or endpoint. |
 | 405 | `method_not_allowed` | The response's `Allow` header lists the valid methods. |
-| 409 | `conflict`, `account_expired`, `https_required`, `not_configured` | The request conflicts with the current state, for example a duplicate username or enabling an expired account. |
+| 409 | `conflict`, `account_expired`, `not_configured` | The request conflicts with the current state, for example a duplicate username or enabling an expired account. |
 | 413 | `payload_too_large` | A JSON body is larger than 2.5 MB. Backup files must be uploaded as `multipart/form-data`. |
 | 415 | `unsupported_media_type` | The body is not JSON. |
-| 502 | `server_operation_failed`, `backup_failed`, `telegram_failed` | A system step on the server failed. The message says why. |
+| 502 | `server_operation_failed`, `backup_failed` | A system step on the server failed. The message says why. |
 | 503 | `usage_unavailable` | Live traffic and connection counters are unavailable. |
 | 500 | `server_error` | Unexpected. Details go to the panel log, never into the response. |
 
@@ -235,7 +235,7 @@ Query parameters:
 | `offset` | Number of results to skip. |
 | `username` | Only events for this account. |
 | `action` | Only this action. |
-| `source` | `panel`, `telegram` or `api`. |
+| `source` | `panel`, `telegram` (events from the former built-in bot) or `api`. |
 
 Actions made through the API record the token that made them.
 
@@ -274,10 +274,6 @@ Notes on restoring:
 | `GET /settings/language` | read | Panel interface language. |
 | `PUT /settings/language` | full | `{"language": "fa"\|"en"}`. |
 | `PUT /settings/admin-password` | full | `{"current_password": "…", "new_password": "…"}` changes the password of the administrator who owns the token. |
-| `GET /settings/telegram` | full | Telegram bot status. The bot token is never returned. |
-| `PUT /settings/telegram` | full | `{"token": "…", "allowed_user_ids": [123], "enabled": true}`. The token can be omitted to keep the saved one. Needs HTTPS. |
-| `DELETE /settings/telegram` | full | Remove the bot token and allowed IDs. |
-| `POST /settings/telegram/test` | full | Send a test message to every allowed ID. |
 
 ## Examples
 

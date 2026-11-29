@@ -42,7 +42,7 @@ class RequirePasswordChangeMiddleware:
             allowed = {reverse(name) for name in self.ALLOWED_NAMES}
             if request.path not in allowed:
                 if not any(request.user.check_password(value) for value in DEFAULT_PASSWORDS):
-                    # Changed elsewhere, for example through the Telegram bot.
+                    # Changed elsewhere, for example through the REST API.
                     del request.session[SESSION_FLAG]
                 elif request.path_info.startswith("/api/"):
                     return JsonResponse({"error": CHANGE_MESSAGE}, status=403)

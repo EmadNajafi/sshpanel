@@ -27,11 +27,10 @@ from .password_policy import SESSION_FLAG as PASSWORD_CHANGE_FLAG, is_default_pa
 from .backups import BACKUP_DIR, BACKUP_NAME, UPLOAD_DIR, BackupError, call_backup, list_backups, save_upload
 from .api_tokens import TokenError, create_token as create_api_token_record
 from .client_links import ConnectionHostError, client_links, connection_host, npv_link, qr_svg, rocket_link, save_connection_host
-from .models import ApiToken, AuditEvent, ClientConnection, PanelAppearance, TelegramBotConfig, VpnAccount, normalized_referral_code, referral_code_digest
+from .models import ApiToken, AuditEvent, ClientConnection, PanelAppearance, VpnAccount, normalized_referral_code, referral_code_digest
 from .services import ProvisionError, call_helper, get_ssh_port
-from .secrets import decrypt_password, encrypt_password, encrypt_bot_token, decrypt_bot_token
+from .secrets import decrypt_password, encrypt_password
 from .system_metrics import get_system_metrics
-from .telegram_api import TelegramAPI, TelegramError
 
 
 staff_required = user_passes_test(lambda user: user.is_active and user.is_staff, login_url="login")
@@ -774,18 +773,6 @@ def panel_settings(request, section=None):
         context["password_form"] = PasswordChangeForm(request.user)
     elif section == "api":
         context.update(api_settings_context())
-    elif section == "telegram":
-        telegram = TelegramBotConfig.objects.filter(pk=1).first()
-        try:
-            backup_schedule = call_backup("schedule-status")
-        except BackupError:
-            backup_schedule = None
-        context.update({
-            "tls_enabled": settings.TLS_ENABLED,
-            "telegram": telegram,
-            "telegram_allowed_ids": "\n".join(str(item) for item in telegram.allowed_user_ids) if telegram else "",
-            "backup_schedule": backup_schedule,
-        })
     return render(request, "settings.html", context)
 
 
@@ -848,83 +835,6 @@ def revoke_api_token(request, pk):
                                   action="api-token-revoke", succeeded=True)
         messages.success(request, f"API token “{token.name}” revoked.")
     return redirect("settings_api")
-
-
-@staff_required
-@require_POST
-def save_telegram_bot(request):
-    config = TelegramBotConfig.objects.filter(pk=1).first()
-    if request.POST.get("remove") == "yes":
-        if config:
-            config.enabled = False
-            config.token_ciphertext = ""
-            config.bot_username = ""
-            config.allowed_user_ids = []
-            config.last_update_id = 0
-            config.save()
-        messages.success(request, "Telegram bot token and access list removed.")
-        return redirect("settings_telegram")
-    if not settings.TLS_ENABLED:
-        messages.error(request, "HTTPS is required to configure or use the Telegram bot.")
-        return redirect("settings_telegram")
-    token = request.POST.get("token", "").strip()
-    enabled = request.POST.get("enabled") == "yes"
-    raw_ids = request.POST.get("allowed_ids", "")
-    try:
-        parts = [item.strip() for item in re.split(r"[,\s]+", raw_ids) if item.strip()]
-        if len(parts) > 10 or any(
-            len(item) > 20 or not item.isascii() or not item.isdecimal() or int(item) <= 0
-            for item in parts
-        ):
-            raise ValueError("Enter up to 10 positive numeric Telegram user IDs.")
-        allowed_ids = list(dict.fromkeys(int(item) for item in parts))
-        if token and not re.fullmatch(r"[0-9]{5,15}:[A-Za-z0-9_-]{20,}", token):
-            raise ValueError("The Telegram bot token format is invalid.")
-        if enabled and not token and not (config and decrypt_bot_token(config.token_ciphertext)):
-            raise ValueError("Enter a bot token before enabling Telegram.")
-        bot_username = config.bot_username if config else ""
-        if token:
-            identity = TelegramAPI(token).call("getMe", timeout=10)
-            if not isinstance(identity, dict) or not identity.get("is_bot") or not identity.get("username"):
-                raise ValueError("Telegram did not identify this token as a bot.")
-            bot_username = identity["username"][:64]
-    except (ValueError, TelegramError) as exc:
-        messages.error(request, str(exc))
-        return redirect("settings_telegram")
-    if config is None:
-        config = TelegramBotConfig(pk=1, owner=request.user)
-    config.owner = request.user
-    config.enabled = enabled
-    config.allowed_user_ids = allowed_ids
-    config.bot_username = bot_username
-    if token:
-        config.token_ciphertext = encrypt_bot_token(token)
-        config.last_update_id = 0
-    config.save()
-    messages.success(request, "Telegram bot settings saved.")
-    return redirect("settings_telegram")
-
-
-@staff_required
-@require_POST
-def test_telegram_bot(request):
-    if not settings.TLS_ENABLED:
-        messages.error(request, "HTTPS is required to configure or use the Telegram bot.")
-        return redirect("settings_telegram")
-    config = TelegramBotConfig.objects.filter(pk=1).first()
-    token = decrypt_bot_token(config.token_ciphertext) if config else None
-    if not token or not config.allowed_user_ids:
-        messages.error(request, "Save a bot token and at least one Telegram user ID first.")
-        return redirect("settings_telegram")
-    try:
-        api = TelegramAPI(token)
-        for user_id in config.allowed_user_ids:
-            api.send_message(user_id, "SSH VPN Panel: test message from your server.")
-    except TelegramError as exc:
-        messages.error(request, f"Telegram test failed: {exc}")
-    else:
-        messages.success(request, "Telegram test message sent.")
-    return redirect("settings_telegram")
 
 
 @staff_required
