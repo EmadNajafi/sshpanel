@@ -73,6 +73,14 @@ fi
 
 temp_dir=$(mktemp -d)
 trap 'rm -rf -- "$temp_dir"' EXIT
+# An interrupted uninstall may already have removed the SSH block and PAM hook;
+# then skip their checks and removal so the rest can be completed.
+ssh_integrated=1
+if ! grep -Fx "$marker" "$ssh_config" >/dev/null && ! grep -F '/usr/local/sbin/sshvpn-authz' "$pam_config" >/dev/null; then
+  ssh_integrated=0
+  echo 'The SSH integration was already removed; continuing with the remaining steps.'
+fi
+if (( ssh_integrated )); then
 python3 - "$ssh_config" "$temp_dir/sshd_config" "$marker" <<'PY'
 from pathlib import Path
 import re
@@ -127,6 +135,7 @@ if [[ $(grep -Fxc "$hook" "$pam_config" || true) != 1 ]] || \
   exit 1
 fi
 awk -v hook="$hook" '$0 != hook { print }' "$pam_config" > "$temp_dir/pam-sshd"
+fi
 if grep -RFl 'sshvpn_login' /etc/nginx/sites-available /etc/nginx/conf.d 2>/dev/null | grep -Fvx -e "$site" -e /etc/nginx/conf.d/sshvpn-rate.conf | grep . >/dev/null; then
   echo 'Another Nginx site uses the panel rate limit zone; no changes made.' >&2
   exit 1
@@ -137,7 +146,10 @@ import grp
 import pwd
 from pathlib import Path
 
-gid = grp.getgrnam('sshvpn').gr_gid
+try:
+    gid = grp.getgrnam('sshvpn').gr_gid
+except KeyError:  # Already removed by an interrupted uninstall.
+    raise SystemExit(0)
 for user in pwd.getpwall():
     if user.pw_gid == gid:
         if user.pw_dir != '/var/empty' or user.pw_shell != '/usr/sbin/nologin' or not Path(f'/etc/sshvpn/accounts/{user.pw_name}.json').is_file():
@@ -166,6 +178,7 @@ if [[ $answer != 'DELETE SSHVPN' ]]; then
 fi
 
 # Remove the SSH integration first. Roll it back if the main SSH service cannot reload.
+if (( ssh_integrated )); then
 cp -a "$ssh_config" "$temp_dir/original-sshd_config"
 cp -a "$pam_config" "$temp_dir/original-pam-sshd"
 install -m 0644 -o root -g root "$temp_dir/sshd_config" "$ssh_config"
@@ -177,12 +190,18 @@ if ! /usr/sbin/sshd -t || ! systemctl reload ssh; then
   echo 'SSH reload failed; configuration restored. Uninstall stopped.' >&2
   exit 1
 fi
+fi
 
-systemctl disable --now sshvpn-policy.timer sshvpn-usage.timer sshvpn-backup.timer sshvpn-telegram.service sshvpn-panel.service 2>/dev/null || true
-systemctl stop sshvpn-policy.service sshvpn-usage.service sshvpn-backup.service 2>/dev/null || true
-systemctl disable --now sshvpn-sshd.service 2>/dev/null || true
-systemctl disable --now sshvpn-udpgw.service 2>/dev/null || true
-systemctl disable --now sshvpn-egress.service 2>/dev/null || true
+# One unit per call: `systemctl disable --now A B` changes nothing at all when
+# any listed unit does not exist (for example services from older or newer
+# releases), which would leave the panel running and stop the uninstall.
+for unit in sshvpn-policy.timer sshvpn-usage.timer sshvpn-backup.timer sshvpn-telegram.service \
+            sshvpn-panel.service sshvpn-sshd.service sshvpn-udpgw.service sshvpn-egress.service; do
+  systemctl disable --now "$unit" 2>/dev/null || true
+done
+for unit in sshvpn-policy.service sshvpn-usage.service sshvpn-backup.service; do
+  systemctl stop "$unit" 2>/dev/null || true
+done
 if [[ -x /usr/local/sbin/sshvpnctl ]]; then
   /usr/local/sbin/sshvpnctl disconnect-all || true
 fi
@@ -244,6 +263,17 @@ rm -f -- /etc/systemd/system/sshvpn-egress.service /etc/systemd/system/sshvpn-pa
 systemctl daemon-reload
 systemctl reset-failed sshvpn-egress.service sshvpn-panel.service sshvpn-policy.service sshvpn-usage.service 2>/dev/null || true
 
+# userdel refuses a user that still owns processes (a panel worker that
+# outlived its service, for example); end them first.
+for service_user in sshvpn-panel sshvpn-udpgw; do
+  if id "$service_user" >/dev/null 2>&1; then
+    pkill -KILL -u "$service_user" 2>/dev/null || true
+    for _ in $(seq 1 20); do
+      pgrep -u "$service_user" >/dev/null || break
+      sleep 0.25
+    done
+  fi
+done
 if id sshvpn-panel >/dev/null 2>&1; then userdel sshvpn-panel; fi
 if getent group sshvpn-panel >/dev/null; then groupdel sshvpn-panel; fi
 if getent group sshvpn >/dev/null; then groupdel sshvpn; fi
