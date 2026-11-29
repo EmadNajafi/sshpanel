@@ -216,6 +216,65 @@ class BackupArchiveTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "valid backup time"):
                     backup.set_schedule(True, "25:00")
 
+    def test_failed_restore_rollback_undoes_every_recorded_change(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            recovery = directory / "recovery"
+            recovery.mkdir()
+            (recovery / "panel.env").write_text("DJANGO_SECRET_KEY=old\n")
+            (recovery / "database.dump").write_bytes(b"old database")
+            (recovery / "usage.json").write_text("{}")
+            policies = directory / "accounts"
+            policies.mkdir()
+            (policies / "newuser.json").write_text("{}")
+            old = {"username": "olduser", "password_hash": "$6$old",
+                   "linux": {"gecos": "", "home": "/var/empty", "shell": "/usr/sbin/nologin"},
+                   "policy": {"expires_at": None, "max_connections": None}}
+            progress = {"created": ["newuser"], "database": True, "env": True}
+            with patch.object(backup, "POLICY_DIR", policies), \
+                 patch.object(backup, "USAGE_FILE", directory / "usage.json"), \
+                 patch.object(backup.subprocess, "run"), \
+                 patch.object(backup, "run") as command, \
+                 patch.object(backup, "set_password_hash") as set_hash, \
+                 patch.object(backup, "restore_linux_metadata") as metadata, \
+                 patch.object(backup, "_pg_restore") as pg_restore, \
+                 patch.object(backup, "_write_env") as write_env:
+                failures = backup._rollback_restore(progress, [old], recovery, {"DB_NAME": "sshvpn"})
+            self.assertEqual(failures, [])
+            self.assertIn(("/usr/sbin/userdel", "newuser"), [call.args for call in command.call_args_list])
+            self.assertFalse((policies / "newuser.json").exists())
+            set_hash.assert_called_once_with("olduser", "$6$old")
+            metadata.assert_called_once_with(old)
+            self.assertEqual(json.loads((policies / "olduser.json").read_text()), old["policy"])
+            pg_restore.assert_called_once_with({"DB_NAME": "sshvpn"}, recovery / "database.dump")
+            write_env.assert_called_once_with("DJANGO_SECRET_KEY=old\n")
+
+    def test_rollback_reports_steps_it_could_not_undo(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            recovery = Path(temporary)
+            progress = {"created": [], "database": True, "env": False}
+            with patch.object(backup, "_pg_restore", side_effect=RuntimeError("db down")), \
+                 patch.object(backup, "run"):
+                failures = backup._rollback_restore(progress, [], recovery, {})
+        self.assertEqual(failures, ["database: db down"])
+
+    def test_live_restore_and_rollback_never_use_a_superuser_session(self):
+        # Archive SQL is untrusted: a postgres-superuser session (even with
+        # --role) could RESET ROLE. Both restore paths must use the panel role.
+        values = {"DB_NAME": "sshvpn", "DB_USER": "sshvpn", "DB_PASSWORD": "pw"}
+        with tempfile.TemporaryDirectory() as temporary:
+            dump = Path(temporary) / "database.dump"
+            dump.write_bytes(b"dump")
+            with patch.object(backup.subprocess, "run") as run:
+                run.return_value.returncode = 0
+                backup._pg_restore(values, dump)
+        args, kwargs = run.call_args
+        command = args[0]
+        self.assertEqual(command[0], "/usr/bin/pg_restore")
+        self.assertNotIn("runuser", command)
+        self.assertNotIn("--role", command)
+        self.assertEqual(kwargs["env"]["PGUSER"], "sshvpn")
+
 
 if __name__ == "__main__":
     unittest.main()

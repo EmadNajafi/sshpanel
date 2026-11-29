@@ -989,6 +989,24 @@ class InitialAdminTests(TestCase):
         self.assertFalse(get_user_model().objects.filter(username="emad").exists())
 
 
+class ExpiredAccountEditTests(TestCase):
+    def setUp(self):
+        self.staff = get_user_model().objects.create_user("owner", password="correct-long-password", is_staff=True)
+        self.client.force_login(self.staff)
+
+    @patch("accounts.views.call_helper")
+    def test_expired_account_password_can_change_without_renewal(self, helper):
+        account = VpnAccount.objects.create(username="alice", created_by=self.staff,
+                                            expires_at=timezone.now() - timedelta(days=1), max_connections=1)
+        self.client.post(reverse("edit_account", args=[account.pk]), {"password": "fresh-secret"})
+        update = next(call for call in helper.call_args_list if call.args[0] == "update")
+        # No expiry is sent, so the helper keeps the old (past) expiry instead of rejecting it.
+        self.assertIsNone(update.kwargs.get("expires_at"))
+        self.assertEqual(update.args[2], "fresh-secret")
+        account.refresh_from_db()
+        self.assertEqual(decrypt_password(account.password_ciphertext), "fresh-secret")
+
+
 class DefaultPasswordTests(TestCase):
     def setUp(self):
         self.admin = get_user_model().objects.create_user("admin", password="123456", is_staff=True)
