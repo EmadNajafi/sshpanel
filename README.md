@@ -36,6 +36,27 @@ The hamburger menu opens **Settings**. There an administrator can change their o
 
 The credential display uses a server-side encrypted database field; its encryption key is derived from `DJANGO_SECRET_KEY` in `/etc/sshvpn/panel.env`. Preserve that value in backups. Passwords are always shown in the staff-only account list, which is served with `Cache-Control: no-store`. Enable HTTPS before opening the account list over an untrusted network; the initial HTTP mode does not encrypt browser traffic.
 
+## SSH brute-force protection (fail2ban)
+
+Install and upgrade set up **fail2ban** with a panel jail (`sshvpn-admin`) for the shared SSH port.
+
+**What it counts:** only SSH logins as `root` and logins with usernames that do not exist. Wrong passwords of real VPN accounts are not counted: many customers share carrier NAT addresses, and one customer's typo must not block the others.
+
+**Ban rule:** 6 such failures within 10 minutes bans the address for 1 hour, on every port.
+
+**Never banned:**
+- loopback
+- the administrator address that ran the install or upgrade (detected from the SSH connection)
+- any address you add to `ignoreip` in `/etc/fail2ban/jail.d/sshvpn.local` (upgrades keep that line)
+
+Ubuntu's stock `sshd` jail is disabled because it counts every wrong password.
+
+**Commands:**
+- `sudo menu fail2ban` shows failures and bans.
+- `sudo menu unban IP` lifts a ban.
+
+If fail2ban cannot be installed, for example without access to the package mirror, install and upgrade print a warning and continue. Uninstall removes the jail and filter but keeps the fail2ban package.
+
 ## Backup and migration
 
 Open **Settings → Backup and restore**, create a backup, then download its `.tar.gz` file. No backup password is required. The archive is **not encrypted**: it includes the entire PostgreSQL database (administrators, VPN credentials, referrals, audit history and all other rows), the key required to decrypt VPN passwords, every managed VPN account's Linux login hash and lock state, account policy, password aging fields, and saved traffic totals. Every data member in new backups has a SHA-256 checksum verified before restoration. The source panel environment, Nginx and SSH configurations are also included in the archive for reference. Keep the archive private. Restore only archives you created yourself: an archive grants full panel access, and its database is restored with the panel's own unprivileged PostgreSQL role, never as the database superuser. Linux UIDs are reassigned on the destination to avoid conflicts. Active connections and their transient source IPs cannot be moved to another server; users reconnect after restore. Complete automatic backups run daily at a configurable time in `Asia/Tehran` (03:00 by default). They are named `sshpanel-auto-...tar.gz` and remain on the server until removed; monitor free disk space and download copies for off-server recovery. The saved-backup list offers Download, Restore, and Remove.

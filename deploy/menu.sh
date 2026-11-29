@@ -320,6 +320,17 @@ change_admin_password() {
   runuser -u sshvpn-panel -- .venv/bin/python manage.py changepassword "$1"
 }
 
+fail2ban_status() {
+  if ! command -v fail2ban-client >/dev/null; then echo 'fail2ban is not installed.' >&2; exit 1; fi
+  fail2ban-client status sshvpn-admin
+}
+
+unban_ip() {
+  local ip="${1:-}"
+  if [[ -z $ip ]]; then echo 'Usage: sshvpn-menu unban IP_ADDRESS' >&2; exit 1; fi
+  fail2ban-client set sshvpn-admin unbanip "$ip"
+}
+
 backup_db() {
   install -d -m 0700 -o root -g root /var/backups/sshvpn-panel
   backup="/var/backups/sshvpn-panel/sshvpn-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
@@ -336,9 +347,11 @@ case "${1:-menu}" in
   restart) systemctl restart sshvpn-panel sshvpn-telegram sshvpn-udpgw; /usr/sbin/sshd -t && systemctl reload ssh ;;
   logs) journalctl -u sshvpn-panel -u sshvpn-telegram -u ssh -u sshvpn-policy.service -n 100 --no-pager ;;
   backup) backup_db ;;
+  fail2ban) fail2ban_status ;;
+  unban) shift; unban_ip "$@" ;;
   admin-password) shift; change_admin_password "$@" ;;
   vpn-public|vpn-local) echo 'VPN accounts now use the main SSH port; no separate VPN listener exists.' >&2; exit 1 ;;
   web-public) shift; web_public "$@" ;;
   uninstall) shift; bash /opt/ssh-vpn-panel/deploy/uninstall.sh "$@" ;;
-  *) echo "Usage: sshvpn-menu [menu|ssl [DOMAIN EMAIL [HTTPS_PORT]]|renew|status|restart|logs|backup|admin-password USERNAME|web-public SERVER_PUBLIC_IPV4|uninstall [--dry-run]]" >&2; exit 1 ;;
+  *) echo "Usage: sshvpn-menu [menu|ssl [DOMAIN EMAIL [HTTPS_PORT]]|renew|status|restart|logs|backup|fail2ban|unban IP|admin-password USERNAME|web-public SERVER_PUBLIC_IPV4|uninstall [--dry-run]]" >&2; exit 1 ;;
 esac

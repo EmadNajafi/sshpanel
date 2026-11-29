@@ -175,6 +175,11 @@ if [[ -e /etc/systemd/system/sshvpn-sshd.service || -e /etc/ssh/sshvpn_sshd_conf
   systemctl daemon-reload
   echo "Removed the dedicated VPN SSH listener; VPN accounts use the main SSH port."
 fi
+# SSH brute-force protection (root and unknown-user guessing). The panel still
+# works without it, so a failed package download only prints a warning.
+if ! bash "$repo_dir/deploy/install-fail2ban.sh"; then
+  echo "Warning: fail2ban could not be set up; SSH password guessing is not rate-limited." >&2
+fi
 systemctl enable --now sshvpn-policy.timer
 systemctl enable --now sshvpn-usage.timer
 systemctl enable --now sshvpn-telegram.service
