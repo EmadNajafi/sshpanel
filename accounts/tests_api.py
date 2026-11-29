@@ -153,6 +153,16 @@ class AuthenticationTests(ApiTestCase):
         self.assertError(response, 405, "method_not_allowed")
         self.assertEqual(response["Allow"], "GET")
 
+    def test_trailing_slash_is_accepted(self):
+        self.assertEqual(self.get("accounts/").status_code, 200)
+        self.assertEqual(self.get("server/").status_code, 200)
+        self.assertError(self.get("accounts/ghost/"), 404, "not_found")
+
+    @override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=100)
+    def test_oversized_body_is_413(self):
+        response = self.send("post", "accounts", {"username": "alice", "password": "x" * 500, "valid_days": 3})
+        self.assertError(response, 413, "payload_too_large")
+
     def test_responses_are_not_cached(self):
         response = self.get("")
         self.assertIn("no-store", response["Cache-Control"])
@@ -492,6 +502,9 @@ class BulkTests(ApiTestCase):
                          "invalid_request")
         self.assertError(self.send("post", "bulk/actions", {"action": "delete", "usernames": []}), 400,
                          "invalid_request")
+        self.assertError(self.send("post", "bulk/actions", {"action": "delete",
+                                                            "usernames": [f"u{i}" for i in range(101)]}),
+                         400, "invalid_request")
 
 
 class ServerAndSettingsTests(ApiTestCase):
@@ -573,6 +586,31 @@ class ServerAndSettingsTests(ApiTestCase):
                 backup.assert_called_with("restore", name=name, actor_id=self.admin.pk)
                 backup.return_value = {"name": name}
                 self.assertEqual(self.send("delete", f"backups/{name}").json(), {"removed": name})
+
+    def test_restore_from_multipart_upload(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        with TemporaryDirectory() as directory:
+            upload_dir = Path(directory)
+            with patch("accounts.backups.UPLOAD_DIR", upload_dir), patch("accounts.api.UPLOAD_DIR", upload_dir), \
+                 patch("accounts.api.call_backup", return_value={"type": "users", "accounts": 2,
+                                                                 "recovery_backup": "r.tar.gz"}) as backup:
+                archive = SimpleUploadedFile("users.tar.gz", b"archive-bytes", content_type="application/gzip")
+                response = self.client.post("/api/v1/backups/restore", {"file": archive, "confirm": "yes"},
+                                            **self.auth())
+                self.assertEqual(response.status_code, 200, response.content)
+                self.assertEqual(response.json(), {"type": "users", "imported_accounts": 2,
+                                                   "recovery_backup": "r.tar.gz"})
+                action, kwargs = backup.call_args.args[0], backup.call_args.kwargs
+                self.assertEqual((action, kwargs["actor_id"]), ("restore", self.admin.pk))
+                self.assertRegex(kwargs["name"], r"^restore-[0-9a-f]{32}\.tar\.gz$")
+                # The uploaded file is removed once the helper is done with it.
+                self.assertEqual(list(upload_dir.iterdir()), [])
+                # Without confirmation nothing is uploaded or restored.
+                backup.reset_mock()
+                archive = SimpleUploadedFile("users.tar.gz", b"archive-bytes")
+                response = self.client.post("/api/v1/backups/restore", {"file": archive}, **self.auth())
+                self.assertError(response, 400, "invalid_request")
+                backup.assert_not_called()
 
     def test_unexpected_error_is_hidden(self):
         with patch("accounts.api.get_system_metrics", side_effect=RuntimeError("secret detail")):

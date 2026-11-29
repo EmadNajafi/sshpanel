@@ -49,6 +49,7 @@ Every error uses the same envelope and an HTTP status:
 | 404 | `not_found` | Unknown account, backup or endpoint. |
 | 405 | `method_not_allowed` | The response's `Allow` header lists the valid methods. |
 | 409 | `conflict`, `account_expired`, `https_required`, `not_configured` | The request conflicts with the current state, for example a duplicate username or enabling an expired account. |
+| 413 | `payload_too_large` | A JSON body is larger than 2.5 MB. Backup files must be uploaded as `multipart/form-data`. |
 | 415 | `unsupported_media_type` | The body is not JSON. |
 | 502 | `server_operation_failed`, `backup_failed`, `telegram_failed` | A system step on the server failed. The message says why. |
 | 503 | `usage_unavailable` | Live traffic and connection counters are unavailable. |
@@ -198,7 +199,7 @@ It returns `201` with every created account and its password. If an account fail
 | Field | Meaning |
 |---|---|
 | `action` | `enable`, `disable`, `extend`, `reset-traffic` or `delete`. |
-| `usernames` | 1–1000 usernames. |
+| `usernames` | 1–100 usernames. Each one is a separate system operation, so send larger lists in batches of 100. |
 | `days` | Required for `extend`. |
 
 The response has `results`, with an entry per username whose `result` is `ok`, `unchanged` or `error` (with a message), plus totals in `counts`.
@@ -311,4 +312,6 @@ else:
 - **Linux before database:** account changes go to the server's Linux login first. If that step fails, nothing is saved and the API returns `502` with the reason. A new account whose database row cannot be saved is removed from Linux again.
 - **Auditing:** every change made through the API appears in the panel's audit log with the token's name, as `(API: name)`.
 - **Rate limits:** there is no per-token rate limit. Tokens are long random values that cannot be guessed.
+- **Polling:** to watch usage or online status, call `GET /accounts` (optionally with `status=online`) every 15 seconds or more. Do not request each account separately: every request reads live counters from the server, so a single list request is much cheaper than one request per account.
+- **Paths:** paths work with or without a trailing slash (`/accounts` and `/accounts/`).
 - **CORS:** CORS is not enabled. Call the API from a server or app, not from a web page on another site.

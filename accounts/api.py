@@ -15,7 +15,9 @@ import math
 import re
 
 from django.conf import settings
-from django.http import FileResponse, HttpResponseBase, JsonResponse
+from django.core.exceptions import RequestDataTooBig
+from django.http import FileResponse, HttpResponseBase, JsonResponse, UnreadablePostError
+from django.http.multipartparser import MultiPartParserError
 from django.urls import path
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
@@ -136,6 +138,11 @@ def make_view(pattern, routes):
             result = item.handler(context, **kwargs)
         except ops.OperationError as exc:
             return finish(error_response(exc.status, exc.code, exc.message, exc.fields))
+        except RequestDataTooBig:
+            return finish(error_response(413, "payload_too_large",
+                                         "The request body is too large. Upload backups as multipart/form-data."))
+        except (MultiPartParserError, UnreadablePostError):
+            return finish(error_response(400, "invalid_request", "The request body could not be read."))
         except Exception:  # Never leak internals; the traceback goes to the panel log.
             logger.exception("Unhandled REST API error on %s %s", request.method, request.path)
             return finish(error_response(500, "server_error", "The server could not complete this request."))
@@ -158,7 +165,13 @@ def urlpatterns_for_routes():
     grouped = {}
     for item in ROUTES:
         grouped.setdefault(item.pattern, []).append(item)
-    patterns = [path(pattern, make_view(pattern, items)) for pattern, items in grouped.items()]
+    patterns = []
+    for pattern, items in grouped.items():
+        view = make_view(pattern, items)
+        patterns.append(path(pattern, view))
+        if pattern:
+            # Accept a trailing slash too: many clients join paths onto the base URL that way.
+            patterns.append(path(pattern + "/", view))
     patterns.append(path("<path:rest>", not_found))
     return patterns
 
@@ -400,11 +413,13 @@ def bulk_create(context):
 
 
 BULK_ACTIONS = {"enable", "disable", "extend", "reset-traffic", "delete"}
+# Each item is a separate root-helper call; keep a batch well inside the proxy timeout.
+MAX_BULK_ACTION = 100
 
 
 @route("bulk/actions", "POST", ACCOUNTS,
        "Apply enable, disable, extend, reset-traffic or delete to many accounts. Body: action, usernames "
-       "(1–1000), days (for extend). Returns a result per username.", "Accounts")
+       "(1–100), days (for extend). Returns a result per username.", "Accounts")
 def bulk_action(context):
     body = context.body
     only_fields(body, "action", "usernames", "days")
@@ -414,9 +429,9 @@ def bulk_action(context):
         raise ops.OperationError("action must be one of: " + ", ".join(sorted(BULK_ACTIONS)) + ".",
                                  fields={"action": "invalid"})
     names = body["usernames"]
-    if (not isinstance(names, list) or not 1 <= len(names) <= 1000
+    if (not isinstance(names, list) or not 1 <= len(names) <= MAX_BULK_ACTION
             or any(not isinstance(name, str) for name in names)):
-        raise ops.OperationError("usernames must be a list of 1–1000 usernames.", fields={"usernames": "invalid"})
+        raise ops.OperationError("usernames must be a list of 1–100 usernames.", fields={"usernames": "invalid"})
     names = list(dict.fromkeys(names))
     days = None
     if action == "extend":
