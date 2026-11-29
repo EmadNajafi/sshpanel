@@ -159,9 +159,13 @@ def admit_connection(username, monitor_pid, now=None, remote_ip=None):
         if policy["expires_at"] is not None and now >= policy["expires_at"]:
             return False
         if policy["traffic_limit_bytes"] is not None:
-            from sshvpn_usage import snapshot
-            # Only traffic totals are needed here; skip the slower live-transport scan.
-            current = snapshot(include_transports=False).get(username, {})
+            import sshvpn_usage
+            # Reading two counters is enough; a full snapshot (and its global
+            # lock) is only needed before the account's counters exist.
+            current = sshvpn_usage.read_totals(username)
+            if current is None:
+                current = sshvpn_usage.snapshot(include_transports=False)
+            current = current.get(username, {})
             if current.get("upload_bytes", 0) + current.get("download_bytes", 0) >= policy["traffic_limit_bytes"]:
                 return False
         limit = policy["max_connections"]

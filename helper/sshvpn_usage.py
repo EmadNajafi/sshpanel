@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 
 from sshvpn_policy import GROUP, USERNAME, lease_path, process_start_time
+from sshvpn_port import cached_effective_ports
 
 
 TABLE = "sshvpn_usage"
@@ -27,6 +28,16 @@ def nft(*args, missing_ok=False):
             return None
         raise RuntimeError(result.stderr.strip() or "Could not read network counters.")
     return result.stdout
+
+
+def nft_script(lines):
+    """Apply several nftables changes atomically with a single process."""
+    if not lines:
+        return
+    result = subprocess.run(["/usr/sbin/nft", "-f", "-"], input="\n".join(lines) + "\n",
+                            text=True, capture_output=True, timeout=30)
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or "Could not update network counters.")
 
 
 def table_data():
@@ -84,69 +95,141 @@ def _counter_values(data):
             for item in data if "counter" in item}
 
 
-def _rule_names(data):
-    return {part["counter"] for item in data if "rule" in item
-            for part in item["rule"]["expr"] if isinstance(part.get("counter"), str)}
+# One map lookup per packet, whatever the number of accounts. Earlier releases
+# used one rule per account in each chain, so every packet on the server was
+# compared against every account.
+MAPS = {
+    "uid_mark": "type uid : mark ;",
+    "up_counter": "type uid : counter ;",
+    "down_counter": "type mark : counter ;",
+}
+RULES = {
+    "output": "ct mark set meta skuid map @uid_mark counter name meta skuid map @up_counter",
+    "input": "counter name ct mark map @down_counter",
+}
 
 
-def _ensure_table(state):
-    data = table_data()
+def _map_elements(data):
+    elements = {name: {} for name in MAPS}
+    for item in data:
+        current = item.get("map")
+        if current and current.get("name") in elements:
+            for key, value in current.get("elem", []):
+                elements[current["name"]][key] = value
+    return elements
+
+
+def _layout_current(data):
+    maps = {item["map"]["name"] for item in data if "map" in item}
+    rules = {}
+    for item in data:
+        if "rule" in item:
+            rules.setdefault(item["rule"]["chain"], []).append(json.dumps(item["rule"]["expr"]))
+    return (set(MAPS) <= maps and set(rules) == set(RULES) and
+            len(rules["output"]) == 1 and "@up_counter" in rules["output"][0] and
+            len(rules["input"]) == 1 and "@down_counter" in rules["input"][0])
+
+
+def _sync_script(state, data, accounts):
+    """Return the nft commands that make the table match the managed accounts."""
+    script = []
     if data is None:
-        nft("add", "table", "inet", TABLE)
-        data = table_data()
+        data = []
+        script.append(f"add table inet {TABLE}")
         for totals in state.values():
             totals["last_up"] = 0
             totals["last_down"] = 0
-    chains = {item["chain"]["name"] for item in data if "chain" in item}
-    for hook, priority in (("output", "10"), ("input", "0")):
-        if hook not in chains:
-            nft("add", "chain", "inet", TABLE, hook, "{", "type", "filter", "hook", hook,
-                "priority", priority, ";", "policy", "accept", ";", "}")
-    return table_data()
-
-
-def _sync(state):
-    data = _ensure_table(state)
+    if not _layout_current(data):
+        chains = {item["chain"]["name"] for item in data if "chain" in item}
+        for name, definition in MAPS.items():
+            script.append(f"add map inet {TABLE} {name} {{ {definition} }}")
+        for hook, priority in (("output", "10"), ("input", "0")):
+            script.append(f"add chain inet {TABLE} {hook} {{ type filter hook {hook} priority {priority} ; policy accept ; }}")
+            if hook in chains:
+                script.append(f"flush chain inet {TABLE} {hook}")
+            script.append(f"add rule inet {TABLE} {hook} {RULES[hook]}")
     counters = _counter_values(data)
-    rules = _rule_names(data)
-    accounts = managed_accounts()
-    for username in set(state) - set(accounts):
-        _remove_account_unlocked(state, username, data)
+    elements = _map_elements(data)
+    wanted = {"uid_mark": {}, "up_counter": {}, "down_counter": {}}
     for username, uid in accounts.items():
         up, down = _counter_names(username)
-        mark = str(_mark(uid))
+        mark = _mark(uid)
         if username in state and state[username].get("uid", uid) != uid:
-            _remove_account_unlocked(state, username, data)
+            # The login name was reused by a new Linux account: start from zero.
+            state.pop(username)
             for name in (up, down):
-                counters.pop(name, None)
-                rules.discard(name)
+                if name in counters:
+                    script.append(f'reset counter inet {TABLE} {name}')
         entry = state.setdefault(username, {"up": 0, "down": 0, "last_up": 0, "last_down": 0})
         entry["uid"] = uid
         for name, direction in ((up, "up"), (down, "down")):
             if name not in counters:
-                nft("add", "counter", "inet", TABLE, name)
+                script.append(f'add counter inet {TABLE} {name}')
                 entry[f"last_{direction}"] = 0
-        if up not in rules:
-            nft("add", "rule", "inet", TABLE, "output", "meta", "skuid", str(uid),
-                "ct", "mark", "set", mark, "counter", "name", up)
-        if down not in rules:
-            nft("add", "rule", "inet", TABLE, "input", "ct", "mark", mark,
-                "counter", "name", down)
-    return accounts
+        wanted["uid_mark"][uid] = mark
+        wanted["up_counter"][uid] = up
+        wanted["down_counter"][mark] = down
+    for name in MAPS:
+        for key, value in elements[name].items():
+            if wanted[name].get(key) != value:
+                script.append(f"delete element inet {TABLE} {name} {{ {key} }}")
+        for key, value in wanted[name].items():
+            if elements[name].get(key) != value:
+                shown = f'"{value}"' if isinstance(value, str) else str(value)
+                script.append(f"add element inet {TABLE} {name} {{ {key} : {shown} }}")
+    for username in set(state) - set(accounts):
+        state.pop(username, None)
+    managed = {name for username in accounts for name in _counter_names(username)}
+    for name in counters:
+        if name.startswith(("up_", "down_")) and name not in managed:
+            script.append(f'delete counter inet {TABLE} {name}')
+    return script
 
 
-def _remove_account_unlocked(state, username, data):
-    if data is not None:
-        names = set(_counter_names(username))
-        for item in data:
-            rule = item.get("rule")
-            if rule and any(part.get("counter") in names for part in rule["expr"]):
-                nft("delete", "rule", "inet", TABLE, rule["chain"], "handle", str(rule["handle"]))
-        counters = _counter_values(data)
-        for name in names:
-            if name in counters:
-                nft("delete", "counter", "inet", TABLE, name)
-    state.pop(username, None)
+def _sync(state):
+    data = table_data()
+    accounts = managed_accounts()
+    script = _sync_script(state, data, accounts)
+    if script:
+        nft_script(script)
+        data = table_data()
+    return accounts, data
+
+
+def read_totals(username=None):
+    """Current totals without changing nftables or the saved state.
+
+    Returns None when the counters are not available yet, so callers can fall
+    back to a full snapshot that creates them.
+    """
+    if username is not None:
+        if not USERNAME.fullmatch(username):
+            raise ValueError("Invalid username.")
+        counters = {}
+        for name in _counter_names(username):
+            output = nft("-j", "list", "counter", "inet", TABLE, name, missing_ok=True)
+            if output is None:
+                return None
+            counters.update(_counter_values(json.loads(output)["nftables"]))
+    else:
+        output = nft("-j", "list", "counters", "table", "inet", TABLE, missing_ok=True)
+        if output is None:
+            return None
+        counters = _counter_values(json.loads(output)["nftables"])
+    state = _read_state()
+    names = [username] if username is not None else list(state)
+    result = {}
+    for name in names:
+        entry = state.get(name)
+        if entry is None:
+            return None if username is not None else result
+        totals = {}
+        for direction, counter in zip(("up", "down"), _counter_names(name)):
+            raw = counters.get(counter, 0)
+            previous = entry[f"last_{direction}"]
+            totals[direction] = entry[direction] + (raw - previous if raw >= previous else raw)
+        result[name] = {"upload_bytes": totals["up"], "download_bytes": totals["down"]}
+    return result
 
 
 def _live_connections(username):
@@ -173,11 +256,7 @@ def _live_connections(username):
 
 
 def _ssh_ports():
-    result = subprocess.run(["/usr/sbin/sshd", "-T"], text=True, capture_output=True, timeout=5)
-    if result.returncode:
-        raise RuntimeError(result.stderr.strip() or "Could not read SSH ports.")
-    return {int(line.split()[1]) for line in result.stdout.splitlines()
-            if line.startswith("port ") and len(line.split()) == 2}
+    return set(cached_effective_ports())
 
 
 def _ssh_process_uid(pid):
@@ -194,14 +273,17 @@ def _active_ssh_transports(accounts):
     sessions = {}
     uid_names = {uid: username for username, uid in accounts.items()}
     try:
-        ports = _ssh_ports()
+        ports = sorted(_ssh_ports())
+        if not ports:
+            return {}
+        port_filter = []
         for port in ports:
-            result = subprocess.run(
-                ["/usr/bin/ss", "-Htnp", "state", "established", "(", "sport", "=", f":{port}", ")"],
-                text=True, capture_output=True, timeout=5,
-            )
-            if result.returncode:
-                continue
+            port_filter += (["or"] if port_filter else []) + ["sport", "=", f":{port}"]
+        result = subprocess.run(
+            ["/usr/bin/ss", "-Htnp", "state", "established", "(", *port_filter, ")"],
+            text=True, capture_output=True, timeout=5,
+        )
+        if not result.returncode:
             for line in result.stdout.splitlines():
                 fields = line.split(maxsplit=4)
                 if len(fields) < 5:
@@ -229,8 +311,8 @@ def _active_ssh_transports(accounts):
 def snapshot(include_transports=True):
     def collect():
         state = _read_state()
-        accounts = _sync(state)
-        counters = _counter_values(table_data())
+        accounts, data = _sync(state)
+        counters = _counter_values(data)
         transports = _active_ssh_transports(accounts) if include_transports else {}
         result = {}
         for username in accounts:
@@ -262,10 +344,10 @@ def reset_account(username):
 
     def reset():
         state = _read_state()
-        accounts = _sync(state)
+        accounts, data = _sync(state)
         if username not in accounts:
             raise ValueError("Account does not exist.")
-        counters = _counter_values(table_data())
+        counters = _counter_values(data)
         entry = state[username]
         for direction, counter in zip(("up", "down"), _counter_names(username)):
             entry[direction] = 0
@@ -280,6 +362,11 @@ def remove_account(username):
         raise ValueError("Invalid username.")
     def remove():
         state = _read_state()
-        _remove_account_unlocked(state, username, table_data())
+        data = table_data()
+        state.pop(username, None)
+        if data is not None:
+            # The deleted Linux account is no longer managed, so a sync drops
+            # its map entries before deleting its counters.
+            nft_script(_sync_script(state, data, managed_accounts()))
         _save_state(state)
     return _locked(remove)
