@@ -262,6 +262,11 @@ rm -f -- /usr/local/sbin/sshvpnctl /usr/local/sbin/sshvpn-backup /usr/local/libe
   /usr/local/sbin/sshvpn-configure-main-ssh
 rm -f -- /usr/local/sbin/__pycache__/sshvpn_*.pyc /run/lock/sshvpn-backup.lock /run/lock/sshvpn-site-access.lock
 rm -f -- /etc/letsencrypt/renewal-hooks/deploy/sshvpn-panel
+# Remove the panel's fail2ban jail and filter; the fail2ban package stays installed.
+if [[ -f /etc/fail2ban/jail.d/sshvpn.local ]] &&    head -n 1 /etc/fail2ban/jail.d/sshvpn.local | grep -F '# Managed by sshvpn-panel.' >/dev/null; then
+  rm -f -- /etc/fail2ban/jail.d/sshvpn.local /etc/fail2ban/filter.d/sshvpn-admin.conf
+  systemctl restart fail2ban 2>/dev/null || true
+fi
 rmdir /usr/local/sbin/__pycache__ 2>/dev/null || true
 if [[ -L /usr/local/bin/menu && $(readlink /usr/local/bin/menu) == /usr/local/bin/sshvpn-menu ]]; then
   rm -- /usr/local/bin/menu

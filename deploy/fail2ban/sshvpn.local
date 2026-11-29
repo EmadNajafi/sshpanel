@@ -1,0 +1,19 @@
+# Managed by sshvpn-panel. Upgrades keep the ignoreip line; other changes are replaced.
+# Add your own addresses (space separated) to ignoreip so they are never banned,
+# then run: systemctl restart fail2ban
+[DEFAULT]
+ignoreip = __IGNOREIP__
+backend = systemd
+banaction = nftables-allports
+
+# Ubuntu's stock sshd jail counts every wrong password, including those of VPN
+# customers behind shared carrier addresses; the panel jail below replaces it.
+[sshd]
+enabled = false
+
+[sshvpn-admin]
+enabled = true
+filter = sshvpn-admin
+maxretry = 6
+findtime = 10m
+bantime = 1h

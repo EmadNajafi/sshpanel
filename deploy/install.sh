@@ -186,6 +186,11 @@ systemctl daemon-reload
 systemctl enable --now sshvpn-egress
 sshvpn-configure-main-ssh
 systemctl enable --now postgresql nginx sshvpn-panel sshvpn-telegram.service sshvpn-policy.timer sshvpn-usage.timer sshvpn-udpgw.service
+# SSH brute-force protection (root and unknown-user guessing). The panel still
+# works without it, so a failed package download only prints a warning.
+if ! bash "$repo_dir/deploy/install-fail2ban.sh"; then
+  echo "Warning: fail2ban could not be set up; SSH password guessing is not rate-limited." >&2
+fi
 printf '%s\n' '{"enabled":true,"time":"03:00"}' | /usr/local/sbin/sshvpn-backup schedule-set
 systemctl is-active --quiet sshvpn-udpgw.service
 systemctl reload nginx
