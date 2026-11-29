@@ -33,6 +33,30 @@
     });
   }
 
+  document.querySelectorAll("[data-select-on-focus]").forEach((field) => {
+    field.addEventListener("focus", () => field.select());
+  });
+  document.querySelectorAll("[data-copy-target]").forEach((copyButton) => {
+    copyButton.addEventListener("click", async () => {
+      const field = document.getElementById(copyButton.dataset.copyTarget);
+      if (!field) return;
+      const label = copyButton.textContent;
+      const translate = (text) => (window.panelT ? window.panelT(text) : text);
+      let copied = false;
+      try {
+        await navigator.clipboard.writeText(field.value);
+        copied = true;
+      } catch (_) {
+        // HTTP pages may not expose the clipboard API; fall back to selection copy.
+        field.focus();
+        field.select();
+        try { copied = document.execCommand("copy"); } catch (__) { copied = false; }
+      }
+      copyButton.textContent = translate(copied ? "Copied" : "Select and copy manually");
+      setTimeout(() => { copyButton.textContent = label; }, 2000);
+    });
+  });
+
   const button = document.querySelector("[data-menu-toggle]");
   const menu = document.getElementById("panel-menu");
   if (!button || !menu) return;

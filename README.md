@@ -99,6 +99,18 @@ Each successful automatic backup is sent to every allowed Telegram ID. The Bot A
 
 Only one server should poll a given bot token at a time. After restoring a full backup to another server, disable the bot on the old server or set a new token before enabling it on the destination.
 
+## REST API
+
+Other applications can manage the panel through a JSON API at `PANEL_URL/api/v1/`. Create a bearer token in **Settings → API**.
+
+- **Access levels:** `read`, `accounts` (create and manage VPN accounts, see passwords) or `full` (also server settings, backups and restore).
+- **Token options:** an expiry date and allowed client IP addresses.
+- **What it covers:** everything the panel and the Telegram bot can do, including bulk creation and bulk actions, live usage and connection IPs, the audit log, SSH port changes and the web address.
+- **Security:** tokens are shown once and stored only as SHA-256 digests. They can only be created or revoked in the panel. API actions appear in the audit log with the token's name.
+- **HTTP:** on plain HTTP, tokens travel unencrypted. Enable HTTPS, or limit each token to its client's IP address.
+
+The full reference, with examples, is in [docs/API.md](docs/API.md). The OpenAPI description is served at `GET /api/v1/openapi.json`.
+
 ## Verification
 
 On an Ubuntu 24.04 test VPS, the shared-port configuration was tested with a disposable password account. Password authentication and public TCP forwarding succeeded; shell sessions, forwarding to the server's loopback SSH port, and a second concurrent login at a limit of one were denied. The disposable account was deleted afterward. A new administrator SSH connection still succeeded. The web operations create, disable, enable, reset password, and delete passed against PostgreSQL and Linux accounts.

@@ -40,6 +40,16 @@ class WebAddressTests(unittest.TestCase):
         self.assertIn("server_tokens off;", config)
         self.assertIn("proxy_pass http://127.0.0.1:8000/;", config)
         self.assertNotIn("location = /login/", config)
+        # REST API errors (including 404) must reach clients instead of a dropped connection.
+        api = config[config.index("location /private-42/api/v1/ {"):]
+        api = api[:api.index("}")]
+        self.assertIn("proxy_intercept_errors off;", api)
+        self.assertIn("proxy_pass http://127.0.0.1:8000/api/v1/;", api)
+        self.assertLess(config.index("location /private-42/api/v1/"), config.index("location /private-42/ {"))
+
+    def test_api_location_at_root_path(self):
+        config = web.nginx_config("example.com", 80, "")
+        self.assertIn("location /api/v1/ {", config)
 
     def test_tls_config_preserves_certificate_and_http_challenge_port(self):
         old_site = """server {
@@ -78,7 +88,16 @@ class WebAddressTests(unittest.TestCase):
         self.assertIn("location / { return 444; }", updated)
         self.assertIn("proxy_intercept_errors on;", updated)
         self.assertIn("if ($host != $server_name) { return 444; }", updated)
+        self.assertEqual(updated.count("location /private-42/api/v1/ {"), 1)
+        self.assertLess(updated.index("location /private-42/api/v1/"), updated.index("location /private-42/ {"))
         self.assertEqual(web.harden_existing_nginx_config(updated, "/private-42"), updated)
+
+    def test_upgrade_adds_api_location_to_current_multiline_site(self):
+        current = web.nginx_config("example.com", 18080, "/private-42").replace(
+            web.api_location("/private-42"), "")
+        self.assertNotIn("/api/v1/", current)
+        updated = web.harden_existing_nginx_config(current, "/private-42")
+        self.assertEqual(updated, web.nginx_config("example.com", 18080, "/private-42"))
 
     def test_upgrades_legacy_https_redirect_only_for_panel_path(self):
         old = '''server {

@@ -22,7 +22,69 @@
         <a class="settings-overview-card" href="{% url 'settings_admin' %}"><span class="settings-overview-number">03</span><strong>Administrator</strong><span>Change your panel sign-in password.</span><span class="settings-overview-arrow" aria-hidden="true">→</span></a>
         <a class="settings-overview-card" href="{% url 'settings_telegram' %}"><span class="settings-overview-number">04</span><strong>Telegram bot</strong><span>Configure private-chat administration.</span><span class="settings-overview-arrow" aria-hidden="true">→</span></a>
         <a class="settings-overview-card" href="{% url 'backup_settings' %}"><span class="settings-overview-number">05</span><strong>Backup & recovery</strong><span>Create, schedule, download, and restore backups.</span><span class="settings-overview-arrow" aria-hidden="true">→</span></a>
+        <a class="settings-overview-card" href="{% url 'settings_api' %}"><span class="settings-overview-number">06</span><strong>API</strong><span>Create tokens so other applications can manage this panel.</span><span class="settings-overview-arrow" aria-hidden="true">→</span></a>
       </div>
+      {% endif %}
+
+      {% if section == 'api' %}
+      <section id="api-access" class="panel settings-section">
+        <div class="settings-section-head">
+          <span class="settings-section-icon settings-icon-green" aria-hidden="true">06</span>
+          <div><p class="eyebrow">INTEGRATIONS</p><h2>API</h2><p>Let other applications manage accounts and settings with a token.</p></div>
+        </div>
+        <div class="settings-current-port settings-current-web"><div><span class="settings-detail-label">API ADDRESS</span><strong dir="ltr">{{ api_base_url }}</strong></div><span class="settings-live-badge"><span class="status-dot"></span> {{ api_active_count }} active tokens</span></div>
+        {% if not tls_enabled %}<div class="settings-callout"><strong>This panel uses HTTP</strong><p>API tokens and passwords travel unencrypted over HTTP. Enable HTTPS, or limit each token to the IP address of the application that uses it.</p></div>{% endif %}
+
+        {% if new_api_token %}
+          <div class="settings-callout api-new-token" role="status">
+            <strong>Copy your new token now</strong>
+            <p>This is the only time it is shown. Store it like a password; anyone with it has “{{ new_api_token_record.get_scope_display }}” access.</p>
+            <div class="api-token-copy"><input id="new-api-token" type="text" readonly dir="ltr" value="{{ new_api_token }}" aria-label="New API token" data-select-on-focus><button class="button button-primary" type="button" data-copy-target="new-api-token">Copy token</button></div>
+            <p class="settings-field-note" dir="ltr"><code>curl -H "Authorization: Bearer {{ new_api_token_record.prefix }}…" {{ api_base_url }}accounts</code></p>
+          </div>
+        {% endif %}
+
+        <h3 class="api-subheading">Create a token</h3>
+        <form method="post" action="{% url 'create_api_token' %}" class="telegram-settings-form api-token-form">{% csrf_token %}
+          <div><label for="api-token-name">Name</label><input id="api-token-name" name="name" type="text" maxlength="64" required autocomplete="off" value="{{ api_form.name|default:'' }}" placeholder="Reseller bot"><span class="helptext">A label to recognise where the token is used.</span></div>
+          <div><label for="api-token-scope">Access level</label>
+            <select id="api-token-scope" name="scope">
+              <option value="read" {% if api_form.scope == 'read' %}selected{% endif %}>Read only — view accounts, usage and settings</option>
+              <option value="accounts" {% if api_form.scope == 'accounts' or not api_form %}selected{% endif %}>Manage VPN accounts — create, edit, delete, view passwords</option>
+              <option value="full" {% if api_form.scope == 'full' %}selected{% endif %}>Full access — also server settings, backups and restore</option>
+            </select>
+            <span class="helptext">Choose the lowest level the application needs. Full access can download backups that contain every password.</span></div>
+          <div><label for="api-token-days">Expires after (days)</label><input id="api-token-days" name="expires_in_days" type="number" min="1" max="3650" value="{{ api_form.expires_in_days|default:'' }}" placeholder="Never"><span class="helptext">Leave blank for a token that does not expire.</span></div>
+          <div><label for="api-token-ips">Allowed IP addresses</label><textarea id="api-token-ips" name="allowed_ips" rows="2" dir="ltr" placeholder="203.0.113.5&#10;198.51.100.0/24">{{ api_form.allowed_ips|default:'' }}</textarea><span class="helptext">Optional. One address or network per line. Leave blank to allow any address.</span></div>
+          <button class="button button-primary" type="submit">Create token</button>
+        </form>
+
+        <h3 class="api-subheading">Tokens</h3>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Name</th><th>Access level</th><th>Last used</th><th>Expires</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              {% for token in api_tokens %}
+                <tr>
+                  <td data-mobile-label="Name" data-mobile-label-fa="نام"><strong>{{ token.name }}</strong><br><span class="settings-field-note" dir="ltr">{{ token.prefix }}…{% if token.allowed_ips %} · {{ token.allowed_ips|join:", " }}{% endif %}</span></td>
+                  <td data-mobile-label="Access level" data-mobile-label-fa="سطح دسترسی">{{ token.get_scope_display }}</td>
+                  <td class="nowrap" data-mobile-label="Last used" data-mobile-label-fa="آخرین استفاده">{% if token.last_used_at %}{{ token.last_used_at|date:"Y-m-d H:i" }}<br><span class="settings-field-note" dir="ltr">{{ token.last_used_ip|default:"" }}</span>{% else %}Never{% endif %}</td>
+                  <td class="nowrap" data-mobile-label="Expires" data-mobile-label-fa="انقضا">{% if token.expires_at %}{{ token.expires_at|date:"Y-m-d" }}{% else %}Never{% endif %}</td>
+                  <td data-mobile-label="Status" data-mobile-label-fa="وضعیت">{% if token.revoked_at %}<span class="state state-disabled">Revoked</span>{% elif token.is_expired %}<span class="state state-expired">Expired</span>{% else %}<span class="state state-active">Active</span>{% endif %}</td>
+                  <td>{% if not token.revoked_at %}<form method="post" action="{% url 'revoke_api_token' token.pk %}" onsubmit="return panelConfirm('Revoke this API token? Applications using it stop working immediately.')">{% csrf_token %}<button class="button button-danger" type="submit">Revoke</button></form>{% endif %}</td>
+                </tr>
+              {% empty %}<tr><td colspan="6" class="empty-state">No API tokens yet.</td></tr>{% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <ul class="settings-field-note api-notes">
+          <li><span>Send the token in this header:</span> <code dir="ltr">Authorization: Bearer TOKEN</code></li>
+          <li><span>Endpoint list:</span> <code dir="ltr">GET {{ api_base_url }}</code></li>
+          <li><span>OpenAPI description:</span> <code dir="ltr">GET {{ api_base_url }}openapi.json</code></li>
+          <li>Tokens can only be created and revoked here, never through the API.</li>
+          <li>A full backup restore replaces these tokens with the ones in the backup.</li>
+        </ul>
+      </section>
       {% endif %}
       {% if section == 'ssh' %}
       <section id="ssh-access" class="panel settings-section">

@@ -1,8 +1,10 @@
-from django.urls import path
+from django.urls import include, path
 from . import views
 
 
 urlpatterns = [
+    # REST API for other applications (bearer tokens; see accounts/api.py).
+    path("api/v1/", include("accounts.api")),
     path("", views.dashboard, name="dashboard"),
     path("audit-log/", views.audit_log, name="audit_log"),
     path("api/system-metrics/", views.system_metrics, name="system_metrics"),
@@ -22,6 +24,9 @@ urlpatterns = [
     path("settings/web/", views.panel_settings, {"section": "web"}, name="settings_web"),
     path("settings/administrator/", views.panel_settings, {"section": "admin"}, name="settings_admin"),
     path("settings/telegram-bot/", views.panel_settings, {"section": "telegram"}, name="settings_telegram"),
+    path("settings/api/", views.panel_settings, {"section": "api"}, name="settings_api"),
+    path("settings/api/tokens/", views.create_api_token, name="create_api_token"),
+    path("settings/api/tokens/<int:pk>/revoke/", views.revoke_api_token, name="revoke_api_token"),
     path("settings/telegram/", views.save_telegram_bot, name="save_telegram_bot"),
     path("settings/telegram/test/", views.test_telegram_bot, name="test_telegram_bot"),
     path("settings/web-address/stage/", views.stage_web_address, name="stage_web_address"),
