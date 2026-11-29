@@ -73,6 +73,14 @@ fi
 
 temp_dir=$(mktemp -d)
 trap 'rm -rf -- "$temp_dir"' EXIT
+# An interrupted uninstall may already have removed the SSH block and PAM hook;
+# then skip their checks and removal so the rest can be completed.
+ssh_integrated=1
+if ! grep -Fx "$marker" "$ssh_config" >/dev/null && ! grep -F '/usr/local/sbin/sshvpn-authz' "$pam_config" >/dev/null; then
+  ssh_integrated=0
+  echo 'The SSH integration was already removed; continuing with the remaining steps.'
+fi
+if (( ssh_integrated )); then
 python3 - "$ssh_config" "$temp_dir/sshd_config" "$marker" <<'PY'
 from pathlib import Path
 import re
@@ -127,6 +135,7 @@ if [[ $(grep -Fxc "$hook" "$pam_config" || true) != 1 ]] || \
   exit 1
 fi
 awk -v hook="$hook" '$0 != hook { print }' "$pam_config" > "$temp_dir/pam-sshd"
+fi
 if grep -RFl 'sshvpn_login' /etc/nginx/sites-available /etc/nginx/conf.d 2>/dev/null | grep -Fvx -e "$site" -e /etc/nginx/conf.d/sshvpn-rate.conf | grep . >/dev/null; then
   echo 'Another Nginx site uses the panel rate limit zone; no changes made.' >&2
   exit 1
@@ -137,7 +146,10 @@ import grp
 import pwd
 from pathlib import Path
 
-gid = grp.getgrnam('sshvpn').gr_gid
+try:
+    gid = grp.getgrnam('sshvpn').gr_gid
+except KeyError:  # Already removed by an interrupted uninstall.
+    raise SystemExit(0)
 for user in pwd.getpwall():
     if user.pw_gid == gid:
         if user.pw_dir != '/var/empty' or user.pw_shell != '/usr/sbin/nologin' or not Path(f'/etc/sshvpn/accounts/{user.pw_name}.json').is_file():
@@ -166,6 +178,7 @@ if [[ $answer != 'DELETE SSHVPN' ]]; then
 fi
 
 # Remove the SSH integration first. Roll it back if the main SSH service cannot reload.
+if (( ssh_integrated )); then
 cp -a "$ssh_config" "$temp_dir/original-sshd_config"
 cp -a "$pam_config" "$temp_dir/original-pam-sshd"
 install -m 0644 -o root -g root "$temp_dir/sshd_config" "$ssh_config"
@@ -176,6 +189,7 @@ if ! /usr/sbin/sshd -t || ! systemctl reload ssh; then
   systemctl reload ssh || true
   echo 'SSH reload failed; configuration restored. Uninstall stopped.' >&2
   exit 1
+fi
 fi
 
 # One unit per call: `systemctl disable --now A B` changes nothing at all when
