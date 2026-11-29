@@ -15,7 +15,7 @@ import math
 import re
 
 from django.conf import settings
-from django.http import FileResponse, HttpResponse, JsonResponse
+from django.http import FileResponse, HttpResponseBase, JsonResponse
 from django.urls import path
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
@@ -139,7 +139,7 @@ def make_view(pattern, routes):
         except Exception:  # Never leak internals; the traceback goes to the panel log.
             logger.exception("Unhandled REST API error on %s %s", request.method, request.path)
             return finish(error_response(500, "server_error", "The server could not complete this request."))
-        if isinstance(result, HttpResponse):
+        if isinstance(result, HttpResponseBase):  # Includes streaming FileResponse.
             return finish(result)
         status = 200
         if isinstance(result, tuple):
@@ -255,8 +255,10 @@ def run_account_action(context, username, action, operation):
     account = ops.get_account(username)
     try:
         result = operation(account)
-    except ops.OperationError:
-        context.audit(account.username, action, False)
+    except ops.OperationError as exc:
+        # A malformed request changes nothing; audit refusals (409) and server failures.
+        if exc.status not in (400, 404):
+            context.audit(account.username, action, False)
         raise
     context.audit(account.username, action, True)
     return result
