@@ -7,6 +7,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import time
 
 
 CONFIG = Path("/etc/ssh/sshd_config")
@@ -134,6 +135,26 @@ def _listener_works(port):
         return False
 
 
+LISTEN_TIMEOUT = 10
+
+
+def _wait_for_listener(port, timeout=None):
+    """Wait until sshd listens on port after a reload.
+
+    `systemctl reload ssh` only sends SIGHUP and returns at once; sshd then
+    re-executes and binds its ports a moment later. Checking once right away
+    can fail, and restoring the old configuration in that window makes the
+    re-executed sshd read the old file, so the new port never opens.
+    """
+    deadline = time.monotonic() + (LISTEN_TIMEOUT if timeout is None else timeout)
+    while True:
+        if _listener_works(port):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.25)
+
+
 def _add_global_port(content, port):
     line = f"Port {port}\n"
     match = MATCH_LINE.search(content)
@@ -168,7 +189,7 @@ def stage_port(port):
         STATE.write_text(json.dumps({"old": old, "new": port}), encoding="utf-8")
         STATE.chmod(0o600)
         _write_config(staged)
-        if not _listener_works(port):
+        if not _wait_for_listener(port):
             raise ValueError("The new SSH port did not start listening.")
     except Exception:
         shutil.copy2(BACKUP, CONFIG)
@@ -194,7 +215,7 @@ def finalize_port():
         final = _add_global_port(original, new)
     try:
         _write_config(final)
-        if not _listener_works(new) or effective_ports() != [new]:
+        if not _wait_for_listener(new) or effective_ports() != [new]:
             raise ValueError("The new SSH port could not be verified after closing the old port.")
     except Exception:
         _write_config(staged)

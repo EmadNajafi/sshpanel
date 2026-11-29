@@ -37,7 +37,9 @@ def call_helper(action, username=None, password=None, *, expires_at=None, valid_
         result = subprocess.run(
             ["sudo", "-n", "/usr/local/sbin/sshvpnctl", action],
             input=json.dumps(payload), text=True, capture_output=True,
-            timeout=15, check=False,
+            # SSH port changes wait for sshd to re-bind and may roll back; never
+            # cut them off halfway.
+            timeout=60 if action in {"port-stage", "port-finalize", "port-cancel"} else 15, check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ProvisionError("The account service is unavailable.") from exc
