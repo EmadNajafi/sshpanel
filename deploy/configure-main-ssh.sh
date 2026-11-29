@@ -61,7 +61,10 @@ rm -f "$deny"
 /usr/sbin/sshd -t
 
 group_id="$(getent group sshvpn | cut -d: -f3)"
-account="$(getent passwd | awk -F: -v gid="$group_id" '$4 == gid {print $1; exit}')"
+# Read all input: exiting awk early would SIGPIPE getent once /etc/passwd
+# exceeds one write buffer (about 4 KiB, ~100 users), and pipefail would
+# then abort this script and roll back the SSH configuration.
+account="$(getent passwd | awk -F: -v gid="$group_id" '$4 == gid && !found {print $1; found=1}')"
 if [[ -n "$account" ]]; then
   policy="$(/usr/sbin/sshd -T -C "user=$account,host=localhost,addr=127.0.0.1")"
   for expected in 'maxsessions 0' 'allowtcpforwarding local' 'permittty no' \
