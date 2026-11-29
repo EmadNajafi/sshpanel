@@ -27,6 +27,31 @@ class ShahanConverterTests(unittest.TestCase):
         self.assertIsNone(users[0]["valid_days"])
         self.assertGreater(users[0]["expires_at"], users[0]["created_at"])
 
+    def schema_and_row(self, **overrides):
+        schema = "CREATE TABLE `users` (\n" + "\n".join(
+            f"  `{name}` varchar(100)," for name in USER_COLUMNS
+        ).rstrip(",") + "\n) ENGINE=InnoDB;\n"
+        values = dict(zip(USER_COLUMNS, ["1", "ali", "plainpass", "", "", "1", "2026-10-01", "2026-10-31",
+                                          "true", "", "", "", "30", "", "", "", "", "", "", ""]))
+        values.update(overrides)
+        row = "(" + ",".join("'" + values[name].replace("'", "\\'") + "'" for name in USER_COLUMNS) + ")"
+        return schema + "INSERT INTO `users` VALUES " + row + ";"
+
+    def test_zero_traffic_means_unlimited(self):
+        users = convert(self.schema_and_row(traffic="0"))
+        self.assertIsNone(users[0]["traffic_limit_bytes"])
+
+    def test_positive_traffic_without_unit_still_stops(self):
+        with self.assertRaisesRegex(ValueError, "explicit unit mapping"):
+            convert(self.schema_and_row(traffic="50"))
+
+    def test_pending_first_connection_and_expired_status(self):
+        pending = convert(self.schema_and_row(finishdate="", days="30"))[0]
+        self.assertIsNone(pending["expires_at"])
+        self.assertEqual(pending["valid_days"], 30)
+        expired = convert(self.schema_and_row(enable="expired"))[0]
+        self.assertFalse(expired["enabled"])
+
 
 if __name__ == "__main__":
     unittest.main()
