@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 
 from sshvpn_policy import GROUP, USERNAME, lease_path, process_start_time
-from sshvpn_port import cached_listener_ports
+from sshvpn_port import cached_effective_ports
 
 
 TABLE = "sshvpn_usage"
@@ -256,8 +256,7 @@ def _live_connections(username):
 
 
 def _ssh_ports():
-    """Ports of the main SSH service and of the dedicated VPN listener (cached)."""
-    return set(cached_listener_ports())
+    return set(cached_effective_ports())
 
 
 def _ssh_process_uid(pid):
