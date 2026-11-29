@@ -26,7 +26,7 @@ from . import operations as ops
 from . import services
 from .api_tokens import TokenError, authenticate
 from .backups import BACKUP_DIR, BACKUP_NAME, UPLOAD_DIR, BackupError, call_backup, list_backups, save_upload
-from .client_links import ConnectionHostError, connection_host, npv_link, qr_svg, save_connection_host
+from .client_links import ConnectionHostError, client_links, connection_host, npv_link, qr_svg, save_connection_host
 from .isp import lookup_isp
 from .models import ApiToken, AuditEvent, ClientConnection, PanelAppearance, TelegramBotConfig, VpnAccount
 from .password_policy import is_default_password
@@ -221,6 +221,12 @@ def account_npv_link(username, password, connection):
     return npv_link(username, password, connection["host"], connection["ssh_port"], connection["udpgw_port"])
 
 
+def account_app_links(username, password, connection):
+    """{"npv_link": ..., "rocket_link": ...} for responses that include the password."""
+    links = client_links(username, password, connection["host"], connection["ssh_port"], connection["udpgw_port"])
+    return {"npv_link": links["npv_tunnel"], "rocket_link": links["rocket_tunnel"]}
+
+
 def serialize_account(account, usage, now, *, include_password=False, position=None, connection=None):
     """`connection` (from connection_info) adds npv_link when the password is included."""
     entry = usage.get(account.username) if usage is not None else None
@@ -251,7 +257,7 @@ def serialize_account(account, usage, now, *, include_password=False, position=N
     if include_password:
         data["password"] = decrypt_password(account.password_ciphertext)
         if connection is not None:
-            data["npv_link"] = account_npv_link(account.username, data["password"], connection)
+            data.update(account_app_links(account.username, data["password"], connection))
     return data
 
 
@@ -417,7 +423,7 @@ def bulk_create(context):
     for account, password in result.created:
         data = serialize_account(account, None, now)
         data["password"] = password
-        data["npv_link"] = account_npv_link(account.username, password, connection)
+        data.update(account_app_links(account.username, password, connection))
         created.append(data)
     body = {"requested": context.body["count"], "created_count": len(created), "created": created,
             "failure": None if result.failure is None else {"username": result.failed_username,
@@ -578,6 +584,32 @@ def npv_account_link(context, username):
             raise ops.OperationError("QR codes need the segno package on the server.", status=503,
                                      code="qr_unavailable") from exc
     return body
+
+
+@route("accounts/<str:username>/links", "GET", ACCOUNTS,
+       "Import links for every supported client app (npv_tunnel, rocket_tunnel). Query: qr=svg to add an "
+       "inline SVG QR code to each.", "Accounts")
+def account_links(context, username):
+    account = ops.get_account(username)
+    want_qr = context.query("qr", "")
+    if want_qr not in ("", "svg"):
+        raise ops.OperationError("qr must be svg.", fields={"qr": "invalid"})
+    password = decrypt_password(account.password_ciphertext)
+    if not password:
+        raise ops.OperationError("The password is unavailable; set a new password first.", status=409,
+                                 code="password_unavailable")
+    connection = connection_info()
+    apps = {}
+    for app, link in client_links(account.username, password, connection["host"], connection["ssh_port"],
+                                  connection["udpgw_port"]).items():
+        apps[app] = {"link": link}
+        if want_qr:
+            try:
+                apps[app]["qr_svg"] = qr_svg(link)
+            except ImportError as exc:
+                raise ops.OperationError("QR codes need the segno package on the server.", status=503,
+                                         code="qr_unavailable") from exc
+    return {"username": account.username, "apps": apps, "connection": connection}
 
 
 @route("accounts/<str:username>/password", "PUT", ACCOUNTS,

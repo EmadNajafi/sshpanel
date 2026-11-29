@@ -21,7 +21,7 @@ from django.utils import timezone
 from .backups import BACKUP_DIR, BACKUP_NAME, UPLOAD_DIR, BackupError, call_backup, list_backups
 from .forms import BulkCreateAccountForm, CreateAccountForm, EditAccountForm, USERNAME_RE
 from .models import AuditEvent, TelegramBotConfig, VpnAccount
-from .client_links import connection_host, npv_link
+from .client_links import connection_host, npv_link, rocket_link
 from .secrets import decrypt_bot_token, decrypt_password, encrypt_password
 from .services import ProvisionError, call_helper, get_ssh_port
 from .system_metrics import get_system_metrics
@@ -411,8 +411,11 @@ def npv_section(account):
     password = decrypt_password(account.password_ciphertext)
     if not password:
         return ""
-    link = npv_link(account.username, password, connection_host(), get_ssh_port(), settings.VPN_UDPGW_PORT)
-    return f"\n\nلینک NPV Tunnel (در برنامه paste کنید):\n{link}"
+    host, port = connection_host(), get_ssh_port()
+    npv = npv_link(account.username, password, host, port, settings.VPN_UDPGW_PORT)
+    rocket = rocket_link(account.username, password, host, port, settings.VPN_UDPGW_PORT)
+    return (f"\n\nلینک NPV Tunnel (در برنامه paste کنید):\n{npv}"
+            f"\n\nلینک Rocket Tunnel:\n{rocket}")
 
 
 def create_user(config, args):

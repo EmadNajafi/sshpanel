@@ -26,7 +26,7 @@ from .isp import lookup_isp
 from .password_policy import SESSION_FLAG as PASSWORD_CHANGE_FLAG, is_default_password
 from .backups import BACKUP_DIR, BACKUP_NAME, UPLOAD_DIR, BackupError, call_backup, list_backups, save_upload
 from .api_tokens import TokenError, create_token as create_api_token_record
-from .client_links import ConnectionHostError, connection_host, npv_link, qr_svg, save_connection_host
+from .client_links import ConnectionHostError, client_links, connection_host, npv_link, qr_svg, rocket_link, save_connection_host
 from .models import ApiToken, AuditEvent, ClientConnection, PanelAppearance, TelegramBotConfig, VpnAccount, normalized_referral_code, referral_code_digest
 from .services import ProvisionError, call_helper, get_ssh_port
 from .secrets import decrypt_password, encrypt_password, encrypt_bot_token, decrypt_bot_token
@@ -351,6 +351,8 @@ def bulk_create_accounts(request):
     host, ssh_port = connection_host(), get_ssh_port()
     for item in created:
         item["npv_link"] = npv_link(item["username"], item["password"], host, ssh_port, settings.VPN_UDPGW_PORT)
+        item["rocket_link"] = rocket_link(item["username"], item["password"], host, ssh_port,
+                                          settings.VPN_UDPGW_PORT)
     response = render(request, "bulk_create_result.html", {
         "created": created, "requested": data["count"], "failure": failure,
         "vpn_ssh_port": ssh_port, "panel_host": host,
@@ -702,19 +704,23 @@ def account_password(request, pk):
 @staff_required
 @require_GET
 def account_npv(request, pk):
-    """NPV Tunnel import link and its QR code for one account."""
+    """Import links (NPV Tunnel, Rocket Tunnel) and their QR codes for one account."""
     account = get_object_or_404(VpnAccount, pk=pk)
     password = decrypt_password(account.password_ciphertext)
     if not password:
         response = JsonResponse({"error": "Password unavailable. Set a new password first."}, status=409)
     else:
         host, port = connection_host(), get_ssh_port()
-        link = npv_link(account.username, password, host, port, settings.VPN_UDPGW_PORT)
-        try:
-            svg = qr_svg(link)
-        except ImportError:
-            svg = None  # segno missing: the link still works without a QR code.
-        response = JsonResponse({"username": account.username, "link": link, "qr_svg": svg,
+        apps = {}
+        for app, link in client_links(account.username, password, host, port, settings.VPN_UDPGW_PORT).items():
+            try:
+                svg = qr_svg(link)
+            except ImportError:
+                svg = None  # segno missing: the links still work without QR codes.
+            apps[app] = {"link": link, "qr_svg": svg}
+        response = JsonResponse({"username": account.username, "apps": apps,
+                                 # Kept for clients of the first (NPV-only) version.
+                                 "link": apps["npv_tunnel"]["link"], "qr_svg": apps["npv_tunnel"]["qr_svg"],
                                  "host": host, "ssh_port": port, "udpgw_port": settings.VPN_UDPGW_PORT})
     response["Cache-Control"] = "no-store, private"
     return response
