@@ -77,6 +77,21 @@ def _ssl_directives(site):
     return "\n".join(f"    {line}" for line in directives)
 
 
+def api_location(path):
+    """REST API location: its JSON errors (including 404) must reach clients.
+
+    The server block maps upstream 404s to a dropped connection to hide the
+    panel; API clients need the real status and error body instead.
+    """
+    return (f"    location {path}/api/v1/ {{\n"
+            "        proxy_intercept_errors off;\n"
+            "        proxy_pass http://127.0.0.1:8000/api/v1/;\n"
+            "        proxy_set_header Host $host;\n"
+            "        proxy_set_header X-Real-IP $remote_addr;\n"
+            "        proxy_set_header X-Forwarded-Proto $scheme;\n"
+            "    }\n")
+
+
 def nginx_config(domain, port, path, *, local_only=False, tls=False, ssl_directives=""):
     # The domain comes from the installed panel configuration, not the request.
     if not re.fullmatch(r"[A-Za-z0-9.-]+", domain):
@@ -105,7 +120,7 @@ def nginx_config(domain, port, path, *, local_only=False, tls=False, ssl_directi
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
     }}
-    location {app} {{
+{api_location(path)}    location {app} {{
         proxy_pass http://127.0.0.1:8000/;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -161,6 +176,15 @@ def harden_existing_nginx_config(site, path):
         site = site.replace(old, "location / { return 444; }")
     if path and "location / { return 444; }" not in site:
         raise ValueError("The panel Nginx fallback location is missing.")
+    if f"location {path}/api/v1/ " not in site:
+        # Insert before the proxied application location (multi-line or legacy
+        # one-line form). If it cannot be found, leave the site unchanged: the
+        # API still works, only its 404 responses are dropped like other paths.
+        app_location = re.compile(
+            rf"(?m)^[ \t]*location {re.escape(path)}/ \{{(?=\s*proxy_pass http://127\.0\.0\.1:8000/;)")
+        match = app_location.search(site)
+        if match:
+            site = site[:match.start()] + api_location(path) + site[match.start():]
     if path:
         redirect = re.compile(r"(?m)^(\s*)location / \{ return 301 (https://[^;]+\$request_uri); \}$")
         site = redirect.sub(lambda match:

@@ -25,7 +25,8 @@ from .forms import BulkCreateAccountForm, CreateAccountForm, EditAccountForm, Pa
 from .isp import lookup_isp
 from .password_policy import SESSION_FLAG as PASSWORD_CHANGE_FLAG, is_default_password
 from .backups import BACKUP_DIR, BACKUP_NAME, UPLOAD_DIR, BackupError, call_backup, list_backups, save_upload
-from .models import AuditEvent, PanelAppearance, TelegramBotConfig, VpnAccount, normalized_referral_code, referral_code_digest
+from .api_tokens import TokenError, create_token as create_api_token_record
+from .models import ApiToken, AuditEvent, PanelAppearance, TelegramBotConfig, VpnAccount, normalized_referral_code, referral_code_digest
 from .services import ProvisionError, call_helper, get_ssh_port
 from .secrets import decrypt_password, encrypt_password, encrypt_bot_token, decrypt_bot_token
 from .system_metrics import get_system_metrics
@@ -160,7 +161,7 @@ def dashboard(request):
 
 @staff_required
 def audit_log(request):
-    events = AuditEvent.objects.select_related("actor")
+    events = AuditEvent.objects.select_related("actor", "api_token")
     page = Paginator(events, 25).get_page(request.GET.get("page"))
     return render(request, "audit_log.html", {"page": page})
 
@@ -721,6 +722,8 @@ def panel_settings(request, section=None):
         })
     elif section == "admin":
         context["password_form"] = PasswordChangeForm(request.user)
+    elif section == "api":
+        context.update(api_settings_context())
     elif section == "telegram":
         telegram = TelegramBotConfig.objects.filter(pk=1).first()
         try:
@@ -734,6 +737,67 @@ def panel_settings(request, section=None):
             "backup_schedule": backup_schedule,
         })
     return render(request, "settings.html", context)
+
+
+def api_base_url():
+    port = settings.HTTPS_PORT if settings.TLS_ENABLED else settings.HTTP_PORT
+    scheme = "https" if settings.TLS_ENABLED else "http"
+    suffix = "" if port == ("443" if settings.TLS_ENABLED else "80") else f":{port}"
+    return f"{scheme}://{settings.ALLOWED_HOSTS[0]}{suffix}{settings.WEB_PATH}/api/v1/"
+
+
+def api_settings_context(**extra):
+    tokens = list(ApiToken.objects.select_related("created_by").order_by("revoked_at", "-created_at")[:200])
+    return {
+        "section": "api",
+        "api_tokens": tokens,
+        "api_active_count": sum(token.is_usable for token in tokens),
+        "api_scopes": ApiToken.SCOPES,
+        "api_base_url": api_base_url(),
+        "tls_enabled": settings.TLS_ENABLED,
+        **extra,
+    }
+
+
+@never_cache
+@staff_required
+@require_POST
+def create_api_token(request):
+    raw_days = request.POST.get("expires_in_days", "").strip()
+    form_values = {"name": request.POST.get("name", "")[:64], "scope": request.POST.get("scope", ""),
+                   "expires_in_days": raw_days[:5], "allowed_ips": request.POST.get("allowed_ips", "")[:2000]}
+    try:
+        if raw_days and not (raw_days.isascii() and raw_days.isdecimal()):
+            raise TokenError("Token lifetime must be a whole number of days.")
+        token, plain = create_api_token_record(
+            request.user, form_values["name"], form_values["scope"],
+            expires_in_days=int(raw_days) if raw_days else None, allowed_ips=form_values["allowed_ips"],
+        )
+    except TokenError as exc:
+        messages.error(request, str(exc))
+        response = render(request, "settings.html", api_settings_context(api_form=form_values))
+        response["Cache-Control"] = "no-store, private"
+        return response
+    AuditEvent.objects.create(actor=request.user, api_token=token, username="api",
+                              action="api-token-create", succeeded=True)
+    # Render instead of redirecting: the plain token must not pass through the
+    # cookie-backed message storage and is shown exactly once.
+    response = render(request, "settings.html", api_settings_context(new_api_token=plain, new_api_token_record=token))
+    response["Cache-Control"] = "no-store, private"
+    return response
+
+
+@staff_required
+@require_POST
+def revoke_api_token(request, pk):
+    token = get_object_or_404(ApiToken, pk=pk)
+    if token.revoked_at is None:
+        token.revoked_at = timezone.now()
+        token.save(update_fields=["revoked_at"])
+        AuditEvent.objects.create(actor=request.user, api_token=token, username="api",
+                                  action="api-token-revoke", succeeded=True)
+        messages.success(request, f"API token “{token.name}” revoked.")
+    return redirect("settings_api")
 
 
 @staff_required

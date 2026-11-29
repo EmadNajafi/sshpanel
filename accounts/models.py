@@ -58,9 +58,56 @@ class AuditEvent(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     # Set when the action came from the Telegram bot, whose events all share the bot owner as actor.
     telegram_user_id = models.BigIntegerField(null=True, blank=True)
+    # Set when the action came through the REST API; actor is the token's owner.
+    api_token = models.ForeignKey("ApiToken", on_delete=models.SET_NULL, null=True, blank=True,
+                                  related_name="audit_events")
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class ApiToken(models.Model):
+    """A bearer token for the REST API. Only a SHA-256 digest of the secret is stored."""
+
+    SCOPE_READ = "read"
+    SCOPE_ACCOUNTS = "accounts"
+    SCOPE_FULL = "full"
+    SCOPES = (
+        (SCOPE_READ, "Read only"),
+        (SCOPE_ACCOUNTS, "Manage VPN accounts"),
+        (SCOPE_FULL, "Full access"),
+    )
+    # Each scope includes every scope before it.
+    SCOPE_RANK = {SCOPE_READ: 0, SCOPE_ACCOUNTS: 1, SCOPE_FULL: 2}
+
+    name = models.CharField(max_length=64)
+    prefix = models.CharField(max_length=16)
+    token_hash = models.CharField(max_length=64, unique=True)
+    scope = models.CharField(max_length=16, choices=SCOPES, default=SCOPE_READ)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="api_tokens")
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    last_used_ip = models.GenericIPAddressField(null=True, blank=True)
+    allowed_ips = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.name} ({self.prefix}…)"
+
+    @property
+    def is_expired(self):
+        return self.expires_at is not None and timezone.now() >= self.expires_at
+
+    @property
+    def is_usable(self):
+        return self.revoked_at is None and not self.is_expired
+
+    def allows(self, scope):
+        return self.SCOPE_RANK[self.scope] >= self.SCOPE_RANK[scope]
 
 
 class TelegramBotConfig(models.Model):
