@@ -67,6 +67,10 @@ if grep -q '^VPN_SSH_PORT=' /etc/sshvpn/panel.env; then
 else
   printf 'VPN_SSH_PORT=%s\n' "$main_ssh_port" >> /etc/sshvpn/panel.env
 fi
+# Earlier catch-all setup reset this directory to root:root, which stopped the
+# panel user (Telegram bot) from reading panel.env. Repair it on every upgrade.
+chown root:sshvpn-panel /etc/sshvpn
+chmod 0750 /etc/sshvpn
 chown root:sshvpn-panel /etc/sshvpn/panel.env
 chmod 0640 /etc/sshvpn/panel.env
 load_panel_env
