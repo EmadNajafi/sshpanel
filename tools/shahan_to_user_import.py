@@ -121,7 +121,10 @@ def convert(source):
                 raise ValueError()
         except (TypeError, ValueError) as exc:
             raise ValueError(f"Invalid connection limit for {username}") from exc
-        if item["traffic"] not in (None, ""):
+        # Shahan stores an unlimited traffic quota as empty or "0" (a real zero
+        # quota would block the account at once). Positive values have no
+        # documented unit, so they still stop the conversion.
+        if (item["traffic"] or "").strip() not in ("", "0"):
             raise ValueError(f"The traffic limit for {username} needs an explicit unit mapping")
         finish = item["finishdate"]
         days = item["days"]
