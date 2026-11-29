@@ -57,7 +57,12 @@ sed "s|__IGNOREIP__|$ignoreip|" "$repo_dir/deploy/fail2ban/sshvpn.local" > "$tem
 chmod 0644 "$temporary"
 mv -f "$temporary" "$jail"
 
-fail2ban-client -t >/dev/null
+# Ubuntu 24.04's fail2ban prints a harmless 'allowipv6' warning on every check;
+# show the output only when the configuration is actually invalid.
+if ! fail2ban-client -t >/dev/null 2>&1; then
+  fail2ban-client -t
+  exit 1
+fi
 systemctl enable fail2ban >/dev/null 2>&1
 systemctl restart fail2ban
 for _ in $(seq 1 20); do
