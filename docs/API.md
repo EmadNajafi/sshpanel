@@ -253,7 +253,7 @@ Actions made through the API record the token that made them.
 
 `POST /backups/restore` accepts either of these:
 - A saved backup: `{"name": "sshpanel-….tar.gz", "confirm": true}`.
-- An upload: `multipart/form-data` with `file` and `confirm=yes`.
+- An upload: `multipart/form-data` with `file` and `confirm=yes`. `file` can be a panel archive, a users-only import archive, or a ShahanPanel `.sql` backup, which is converted to a users import on the fly.
 
 Notes on restoring:
 - A full restore replaces the database, including administrators and **API tokens**, with the backup's. The panel then restarts within a few seconds, so tokens that are not in the backup stop working.

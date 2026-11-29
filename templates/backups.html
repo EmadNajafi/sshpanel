@@ -20,10 +20,10 @@
     </section>
 
     <section class="panel settings-section backup-action">
-      <div class="settings-section-head"><span class="settings-section-icon settings-icon-purple" aria-hidden="true">02</span><div><p class="eyebrow">RESTORE</p><h2>Restore from file</h2><p>Upload a full panel backup or a converted Shahan users archive.</p></div></div>
-      <p class="backup-action-copy">A full backup replaces panel data and administrators while keeping this server's address and ports. A Shahan users archive adds users without replacing existing data. Both formats are detected automatically. A recovery copy is created before changes.</p>
+      <div class="settings-section-head"><span class="settings-section-icon settings-icon-purple" aria-hidden="true">02</span><div><p class="eyebrow">RESTORE</p><h2>Restore from file</h2><p>Upload a full panel backup, or a ShahanPanel backup (.sql) to import its users.</p></div></div>
+      <p class="backup-action-copy">A full backup replaces panel data and administrators while keeping this server's address and ports. A ShahanPanel .sql backup (or a converted Shahan users archive) adds its users without replacing existing data; the whole import stops if any username already exists. All formats are detected automatically. A recovery copy is created before changes.</p>
       <form method="post" action="{% url 'restore_backup' %}" enctype="multipart/form-data" class="backup-restore-form" onsubmit="return panelConfirm('Restore this archive? A full backup replaces panel data and administrators; a users archive adds users. A recovery copy is created first.')">{% csrf_token %}
-        <p><label for="restore-file">Backup file (.tar.gz)</label><input id="restore-file" name="backup_file" type="file" accept=".tar.gz,application/gzip" required></p>
+        <p><label for="restore-file">Backup file (.tar.gz or ShahanPanel .sql)</label><input id="restore-file" name="backup_file" type="file" accept=".tar.gz,.sql,application/gzip,application/sql,text/plain" required></p>
         <p class="restore-confirm"><label><input type="checkbox" name="confirm_replace" value="yes" required> I understand how this archive will be restored</label></p>
         <button class="button button-secondary" type="submit">Restore backup</button>
       </form>

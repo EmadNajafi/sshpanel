@@ -159,13 +159,8 @@ def add_member(archive, name, data):
     archive.addfile(info, io.BytesIO(data))
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", type=Path)
-    parser.add_argument("destination", type=Path)
-    args = parser.parse_args()
-    source = args.source.read_text(encoding="utf-8-sig")
-    users = convert(source)
+def build_archive(users):
+    """Return the users-only import archive (.tar.gz bytes) for converted users."""
     payload = json.dumps(users, ensure_ascii=False, separators=(",", ":")).encode()
     manifest = {
         "format": "sshpanel-user-import-v1", "source": "ShahanPanel",
@@ -173,12 +168,24 @@ def main():
         "account_count": len(users), "users_sha256": hashlib.sha256(payload).hexdigest(),
         "source_timezone": "Asia/Tehran",
     }
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        add_member(archive, "manifest.json", json.dumps(manifest).encode())
+        add_member(archive, "users.json", payload)
+    return buffer.getvalue()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("destination", type=Path)
+    args = parser.parse_args()
+    users = convert(args.source.read_text(encoding="utf-8-sig"))
     args.destination.parent.mkdir(parents=True, exist_ok=True)
     if args.destination.exists():
         raise SystemExit("Destination already exists; refusing to overwrite it")
-    with tarfile.open(args.destination, "x:gz") as archive:
-        add_member(archive, "manifest.json", json.dumps(manifest).encode())
-        add_member(archive, "users.json", payload)
+    with args.destination.open("xb") as output:
+        output.write(build_archive(users))
     args.destination.chmod(0o600)
     print(f"Converted {len(users)} accounts into {args.destination.name}")
 
