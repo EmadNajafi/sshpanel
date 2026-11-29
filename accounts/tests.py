@@ -744,7 +744,7 @@ class AccountViewsTests(TestCase):
     @patch("accounts.views.get_system_metrics", return_value={})
     @patch("accounts.views.get_account_usage", return_value={})
     def test_dashboard_shows_remaining_days_and_keeps_exact_expiry_for_copy(self, usage, metrics):
-        future = timezone.now() + timedelta(days=2, hours=3)
+        future = timezone.now() + timedelta(days=3)  # whole calendar days in Tehran time
         VpnAccount.objects.create(username="future", created_by=self.staff, expires_at=future)
         VpnAccount.objects.create(username="expired", created_by=self.staff,
                                   expires_at=timezone.now() - timedelta(minutes=1))

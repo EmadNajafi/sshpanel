@@ -1,8 +1,28 @@
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
+from datetime import timedelta
 import hashlib
 import unicodedata
+from zoneinfo import ZoneInfo
+
+
+# Calendar days are counted in Tehran time, like ShahanPanel and the Persian expiry text.
+LOCAL_TIMEZONE = ZoneInfo("Asia/Tehran")
+
+
+def days_remaining(expires_at, now):
+    """Whole calendar days from today until the last valid day (0 on the final day).
+
+    An expiry at exactly midnight ends the previous day, so it does not count the
+    day it starts.
+    """
+    if expires_at is None:
+        return None
+    if expires_at <= now:
+        return 0
+    last_day = (expires_at - timedelta(microseconds=1)).astimezone(LOCAL_TIMEZONE).date()
+    return max(0, (last_day - now.astimezone(LOCAL_TIMEZONE).date()).days)
 
 
 def normalized_referral_code(value):

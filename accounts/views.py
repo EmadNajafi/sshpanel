@@ -1,7 +1,6 @@
 from datetime import datetime, timedelta, timezone as datetime_timezone
 from urllib.parse import urlencode
 import json
-import math
 import re
 import secrets
 import string
@@ -27,7 +26,7 @@ from .password_policy import SESSION_FLAG as PASSWORD_CHANGE_FLAG, is_default_pa
 from .backups import BACKUP_DIR, BACKUP_NAME, UPLOAD_DIR, BackupError, call_backup, list_backups, save_upload
 from .api_tokens import TokenError, create_token as create_api_token_record
 from .client_links import ConnectionHostError, client_links, connection_host, npv_link, qr_svg, rocket_link, save_connection_host
-from .models import ApiToken, AuditEvent, ClientConnection, PanelAppearance, VpnAccount, normalized_referral_code, referral_code_digest
+from .models import ApiToken, AuditEvent, ClientConnection, PanelAppearance, VpnAccount, days_remaining, normalized_referral_code, referral_code_digest
 from .services import ProvisionError, call_helper, get_ssh_port
 from .secrets import decrypt_password, encrypt_password
 from .system_metrics import get_system_metrics
@@ -132,8 +131,7 @@ def dashboard(request):
                                account.traffic_exhausted)
         account.display_password = decrypt_password(account.password_ciphertext)
         account.referral_users = referrals.get(account.pk, [])
-        account.days_remaining = (max(0, math.ceil((account.expires_at - now).total_seconds() / 86400))
-                                  if account.expires_at is not None else None)
+        account.days_remaining = days_remaining(account.expires_at, now)
     search_query = request.GET.get("q", "").strip()
     needle = search_query.casefold()
     for account in accounts:

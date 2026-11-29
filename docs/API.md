@@ -91,6 +91,7 @@ Responses are sent with `Cache-Control: no-store`.
 | `status` | One of `active`, `pending_activation` (first-connection validity not started yet), `disabled`, `expired`, `traffic_exhausted`. |
 | `max_connections` | `0` means unlimited. |
 | `traffic_limit_bytes` | `null` means unlimited. |
+| `days_remaining` | Whole calendar days (Asia/Tehran) from today to the last valid day; `0` on the final day or after expiry, `null` when unlimited. |
 | `usage`, `online` | `null` when live counters are unavailable. |
 | `password` | Included only with `?include=password` (needs `accounts` access). It is `null` for passwords set before encrypted storage existed. |
 | `npv_link`, `rocket_link` | Included together with `password`: NPV Tunnel and Rocket Tunnel import links (see below). They are `null` when the password is unavailable. |
