@@ -16,10 +16,13 @@ if [[ ! -f /opt/ssh-vpn-panel/manage.py || ! -x /opt/ssh-vpn-panel/.venv/bin/pyt
       ! -f /etc/sshvpn/panel.env || ! -f /etc/nginx/sites-available/sshvpn-panel ]]; then
   echo "A complete existing SSH VPN panel installation was not found; refusing to change it." >&2; exit 1
 fi
-if [[ -e /etc/sshvpn/ssh-port-pending.json ]]; then
-  echo "Confirm or cancel the pending SSH port change in panel settings, then upgrade again." >&2; exit 1
-fi
 /usr/sbin/sshd -t
+
+if [[ -e /etc/ssh/sshvpn_sshd_config && -e /etc/sshvpn/ssh-port-pending.json ]]; then
+  # Releases with a dedicated VPN SSH listener used this file for a change of
+  # that listener's port; this release would read it as a main SSH port change.
+  echo "Cancel the pending VPN SSH port change in panel settings, then upgrade again." >&2; exit 1
+fi
 
 # Preserve the live configuration, application code, and database before copying files.
 load_panel_env
@@ -66,17 +69,10 @@ if ! grep -q '^VPN_UDPGW_PORT=' /etc/sshvpn/panel.env; then
 fi
 udpgw_port="$(sed -n 's/^VPN_UDPGW_PORT=//p' /etc/sshvpn/panel.env | head -n 1)"
 main_ssh_port="$(/usr/sbin/sshd -T | awk '$1 == "port" && !found {print $2; found=1}')"
-# VPN accounts use a dedicated SSH listener: keep its port, or pick a free one on first upgrade.
-had_vpn_listener=0
-if systemctl is-active --quiet sshvpn-sshd.service && \
-   head -n 1 /etc/ssh/sshvpn_sshd_config 2>/dev/null | grep -q '^# Managed by sshvpn-panel'; then
-  had_vpn_listener=1
-fi
-vpn_port="$(bash "$repo_dir/deploy/install-vpn-sshd.sh" --pick)"
 if grep -q '^VPN_SSH_PORT=' /etc/sshvpn/panel.env; then
-  sed -i -E "s/^VPN_SSH_PORT=.*/VPN_SSH_PORT=$vpn_port/" /etc/sshvpn/panel.env
+  sed -i -E "s/^VPN_SSH_PORT=.*/VPN_SSH_PORT=$main_ssh_port/" /etc/sshvpn/panel.env
 else
-  printf 'VPN_SSH_PORT=%s\n' "$vpn_port" >> /etc/sshvpn/panel.env
+  printf 'VPN_SSH_PORT=%s\n' "$main_ssh_port" >> /etc/sshvpn/panel.env
 fi
 # Earlier catch-all setup reset this directory to root:root, which stopped the
 # panel user (Telegram bot) from reading panel.env. Repair it on every upgrade.
@@ -168,7 +164,17 @@ fi
 systemctl enable sshvpn-egress
 /usr/local/sbin/sshvpnctl usage-sync
 sshvpn-configure-main-ssh "$backup_dir"
-bash "$repo_dir/deploy/install-vpn-sshd.sh" "$vpn_port"
+# VPN accounts use the main SSH port (configured above, which also removes the
+# DenyGroups drop-in). Retire any dedicated VPN listener from earlier releases;
+# its config was saved to $backup_dir before this upgrade changed anything.
+if systemctl cat sshvpn-sshd.service >/dev/null 2>&1; then
+  systemctl disable --now sshvpn-sshd.service
+fi
+if [[ -e /etc/systemd/system/sshvpn-sshd.service || -e /etc/ssh/sshvpn_sshd_config ]]; then
+  rm -f -- /etc/systemd/system/sshvpn-sshd.service /etc/ssh/sshvpn_sshd_config
+  systemctl daemon-reload
+  echo "Removed the dedicated VPN SSH listener; VPN accounts use the main SSH port."
+fi
 systemctl enable --now sshvpn-policy.timer
 systemctl enable --now sshvpn-usage.timer
 systemctl enable --now sshvpn-telegram.service
@@ -185,12 +191,3 @@ fi
 echo "Upgrade complete. Existing accounts and web administrator were retained."
 echo "Backup: $backup_dir"
 echo "Panel URL and SSL mode remain as configured before this upgrade."
-echo "VPN SSH port: $vpn_port (VPN accounts only). Allow it in the provider firewall."
-if [[ ! -e /etc/ssh/sshd_config.d/05-sshvpn-deny.conf ]]; then
-  if (( ! had_vpn_listener )); then
-    echo "NEW: VPN users now have their own SSH port $vpn_port. Their old port $main_ssh_port keeps working"
-    echo "     until you close it in Settings > SSH access, after moving clients to port $vpn_port."
-  else
-    echo "VPN logins are still allowed on the administrator port $main_ssh_port; close it in Settings > SSH access."
-  fi
-fi
