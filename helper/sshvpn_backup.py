@@ -402,7 +402,6 @@ def restore(archive_name):
         # The new signing key must be loaded by a fresh Gunicorn process after
         # this HTTP request has returned to the browser.
         run("/usr/bin/systemd-run", "--quiet", "--on-active=5s", "/usr/bin/systemctl", "restart", "sshvpn-panel")
-        run("/usr/bin/systemd-run", "--quiet", "--on-active=5s", "/usr/bin/systemctl", "restart", "sshvpn-telegram")
     return len(accounts)
 
 

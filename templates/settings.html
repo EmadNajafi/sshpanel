@@ -20,16 +20,15 @@
         <a class="settings-overview-card" href="{% url 'settings_ssh' %}"><span class="settings-overview-number">01</span><strong>SSH access</strong><span>Change the SSH port and view the UDPGW port.</span><span class="settings-overview-arrow" aria-hidden="true">→</span></a>
         <a class="settings-overview-card" href="{% url 'settings_web' %}"><span class="settings-overview-number">02</span><strong>Web address</strong><span>Manage the private path and panel port.</span><span class="settings-overview-arrow" aria-hidden="true">→</span></a>
         <a class="settings-overview-card" href="{% url 'settings_admin' %}"><span class="settings-overview-number">03</span><strong>Administrator</strong><span>Change your panel sign-in password.</span><span class="settings-overview-arrow" aria-hidden="true">→</span></a>
-        <a class="settings-overview-card" href="{% url 'settings_telegram' %}"><span class="settings-overview-number">04</span><strong>Telegram bot</strong><span>Configure private-chat administration.</span><span class="settings-overview-arrow" aria-hidden="true">→</span></a>
-        <a class="settings-overview-card" href="{% url 'backup_settings' %}"><span class="settings-overview-number">05</span><strong>Backup & recovery</strong><span>Create, schedule, download, and restore backups.</span><span class="settings-overview-arrow" aria-hidden="true">→</span></a>
-        <a class="settings-overview-card" href="{% url 'settings_api' %}"><span class="settings-overview-number">06</span><strong>API</strong><span>Create tokens so other applications can manage this panel.</span><span class="settings-overview-arrow" aria-hidden="true">→</span></a>
+        <a class="settings-overview-card" href="{% url 'backup_settings' %}"><span class="settings-overview-number">04</span><strong>Backup & recovery</strong><span>Create, schedule, download, and restore backups.</span><span class="settings-overview-arrow" aria-hidden="true">→</span></a>
+        <a class="settings-overview-card" href="{% url 'settings_api' %}"><span class="settings-overview-number">05</span><strong>API</strong><span>Create tokens so other applications can manage this panel.</span><span class="settings-overview-arrow" aria-hidden="true">→</span></a>
       </div>
       {% endif %}
 
       {% if section == 'api' %}
       <section id="api-access" class="panel settings-section">
         <div class="settings-section-head">
-          <span class="settings-section-icon settings-icon-green" aria-hidden="true">06</span>
+          <span class="settings-section-icon settings-icon-green" aria-hidden="true">05</span>
           <div><p class="eyebrow">INTEGRATIONS</p><h2>API</h2><p>Let other applications manage accounts and settings with a token.</p></div>
         </div>
         <div class="settings-current-port settings-current-web"><div><span class="settings-detail-label">API ADDRESS</span><strong dir="ltr">{{ api_base_url }}</strong></div><span class="settings-live-badge"><span class="status-dot"></span> {{ api_active_count }} active tokens</span></div>
@@ -45,7 +44,7 @@
         {% endif %}
 
         <h3 class="api-subheading">Create a token</h3>
-        <form method="post" action="{% url 'create_api_token' %}" class="telegram-settings-form api-token-form">{% csrf_token %}
+        <form method="post" action="{% url 'create_api_token' %}" class="settings-stack-form api-token-form">{% csrf_token %}
           <div><label for="api-token-name">Name</label><input id="api-token-name" name="name" type="text" maxlength="64" required autocomplete="off" value="{{ api_form.name|default:'' }}" placeholder="Reseller bot"><span class="helptext">A label to recognise where the token is used.</span></div>
           <div><label for="api-token-scope">Access level</label>
             <select id="api-token-scope" name="scope">
@@ -95,7 +94,7 @@
         <div class="settings-current-port"><div><span class="settings-detail-label">CURRENT PORT</span><strong dir="ltr">{{ ssh_port }}</strong></div><span class="settings-live-badge"><span class="status-dot"></span> Active</span></div>
         <div class="settings-current-port"><div><span class="settings-detail-label">UDPGW TCP PORT</span><strong dir="ltr">{{ udpgw_port }}</strong></div><span class="settings-live-badge">Via SSH tunnel</span></div>
         <form method="post" action="{% url 'save_connection_address' %}" class="settings-port-form connection-address-form">{% csrf_token %}
-          <div><label for="connection-host">Connection address for users</label><p class="settings-field-note">The domain or IP address users connect to. It is used in copied connection details, NPV Tunnel links, bulk results, the Telegram bot and the API. Leave blank to use the panel address <bdi dir="ltr">{{ panel_host }}</bdi>.</p></div>
+          <div><label for="connection-host">Connection address for users</label><p class="settings-field-note">The domain or IP address users connect to. It is used in copied connection details, app import links, bulk results and the API. Leave blank to use the panel address <bdi dir="ltr">{{ panel_host }}</bdi>.</p></div>
           <div class="settings-port-controls"><input id="connection-host" name="host" type="text" maxlength="253" dir="ltr" autocomplete="off" spellcheck="false" value="{{ connection_host }}" placeholder="{{ panel_host }}"><button class="button button-primary" type="submit">Save address</button></div>
         </form>
         {% if pending_port %}
@@ -150,34 +149,6 @@
       </section>
       {% endif %}
 
-      {% if section == 'telegram' %}
-      <section id="telegram-bot" class="panel settings-section">
-        <div class="settings-section-head">
-          <span class="settings-section-icon settings-icon-blue" aria-hidden="true">04</span>
-          <div><p class="eyebrow">REMOTE ADMINISTRATION</p><h2>Telegram bot</h2><p>Manage users and backups from a private Telegram chat.</p></div>
-        </div>
-        <div class="settings-current-port"><div><span class="settings-detail-label">BOT STATUS</span><strong>{% if not tls_enabled %}Suspended until HTTPS{% elif telegram.enabled %}Enabled{% else %}Disabled{% endif %}{% if telegram.bot_username %} · @{{ telegram.bot_username }}{% endif %}</strong></div></div>
-        {% if not tls_enabled %}<div class="settings-callout">The Telegram bot works only when this panel uses HTTPS. Enable HTTPS to configure the bot, process commands, and send automatic backups.</div>{% endif %}
-        <p class="settings-field-note">Automatic backup schedule: {% if backup_schedule.enabled %}Enabled at {{ backup_schedule.time }} Tehran{% else %}Disabled{% endif %}. <a href="{% url 'backup_settings' %}">Manage backup schedule</a></p>
-        {% if tls_enabled %}
-        <form method="post" action="{% url 'save_telegram_bot' %}" class="telegram-settings-form">{% csrf_token %}
-          <div><label for="telegram-token">Bot token</label><input id="telegram-token" name="token" type="password" autocomplete="new-password" dir="ltr" placeholder="{% if telegram.token_ciphertext %}Saved — leave blank to keep{% else %}Paste token from @BotFather{% endif %}"><span class="helptext">Create a bot with @BotFather. The token is encrypted in the panel database and never shown here.</span></div>
-          <div><label for="telegram-ids">Allowed Telegram user IDs</label><textarea id="telegram-ids" name="allowed_ids" rows="3" dir="ltr" placeholder="123456789&#10;987654321">{{ telegram_allowed_ids }}</textarea><span class="helptext">One numeric ID per line. To find yours, enable the bot, send it /id in a private chat, then save the ID here. Only these IDs can manage the panel.</span></div>
-          <label class="telegram-enable"><input type="checkbox" name="enabled" value="yes" {% if telegram.enabled %}checked{% endif %}> Enable Telegram bot</label>
-          <p class="settings-field-note">Automatic backups are sent to every allowed ID when enabled. Large backups arrive in numbered parts. Telegram stores the messages and backup files you send.</p>
-          <button class="button button-primary" type="submit">Save bot settings</button>
-        </form>
-        {% endif %}
-        {% if telegram.token_ciphertext %}
-          <div class="telegram-secondary-actions">
-            {% if tls_enabled %}
-            <form method="post" action="{% url 'test_telegram_bot' %}">{% csrf_token %}<button class="button button-secondary" type="submit">Send test message</button></form>
-            {% endif %}
-            <form method="post" action="{% url 'save_telegram_bot' %}" onsubmit="return panelConfirm('Remove the Telegram bot token and allowed IDs?')">{% csrf_token %}<input type="hidden" name="remove" value="yes"><button class="button button-danger" type="submit">Remove bot token</button></form>
-          </div>
-        {% endif %}
-      </section>
-      {% endif %}
     </div>
   </div>
 </div>

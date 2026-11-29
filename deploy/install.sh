@@ -90,6 +90,10 @@ if [[ -n "$email" && ! "$email" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2
   echo "Invalid email." >&2; exit 1
 fi
 
+# Small servers get a 1 GiB swap file first; it also helps package installation.
+if ! bash "$repo_dir/deploy/configure-swap.sh"; then
+  echo "Warning: the swap file could not be set up; continuing without it." >&2
+fi
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y python3 python3-venv python3-pip postgresql nginx certbot python3-certbot-nginx sudo rsync openssh-server openssl nftables git cmake build-essential
 
@@ -157,7 +161,6 @@ install -m 0644 "$repo_dir/deploy/sshvpn-policy.timer" /etc/systemd/system/sshvp
 install -m 0644 "$repo_dir/deploy/sshvpn-usage.service" /etc/systemd/system/sshvpn-usage.service
 install -m 0644 "$repo_dir/deploy/sshvpn-usage.timer" /etc/systemd/system/sshvpn-usage.timer
 install -m 0644 "$repo_dir/deploy/sshvpn-backup.service" /etc/systemd/system/sshvpn-backup.service
-install -m 0644 "$repo_dir/deploy/sshvpn-telegram.service" /etc/systemd/system/sshvpn-telegram.service
 install -m 0644 "$repo_dir/deploy/sshvpn-backup.timer" /etc/systemd/system/sshvpn-backup.timer
 install -m 0755 -o root -g root "$repo_dir/deploy/configure-main-ssh.sh" /usr/local/sbin/sshvpn-configure-main-ssh
 install -m 0755 -o root -g root "$repo_dir/deploy/menu.sh" /usr/local/bin/sshvpn-menu
@@ -185,7 +188,7 @@ sshvpn-install-pam-hook
 systemctl daemon-reload
 systemctl enable --now sshvpn-egress
 sshvpn-configure-main-ssh
-systemctl enable --now postgresql nginx sshvpn-panel sshvpn-telegram.service sshvpn-policy.timer sshvpn-usage.timer sshvpn-udpgw.service
+systemctl enable --now postgresql nginx sshvpn-panel sshvpn-policy.timer sshvpn-usage.timer sshvpn-udpgw.service
 # SSH brute-force protection (root and unknown-user guessing). The panel still
 # works without it, so a failed package download only prints a warning.
 if ! bash "$repo_dir/deploy/install-fail2ban.sh"; then

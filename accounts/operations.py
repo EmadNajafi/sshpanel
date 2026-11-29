@@ -1,7 +1,6 @@
 """VPN account operations for the REST API.
 
-The web views and the Telegram bot keep their own copies of this logic for
-now; this module follows the same rules (pending first-connection validity,
+The web views keep their own copy of this logic for now; this module follows the same rules (pending first-connection validity,
 helper-before-database ordering, cleanup on failure) and returns structured
 results instead of messages and redirects. Every Linux change goes through
 `services.call_helper`, the root helper's sudo wrapper.

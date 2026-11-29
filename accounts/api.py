@@ -28,11 +28,10 @@ from .api_tokens import TokenError, authenticate
 from .backups import BACKUP_DIR, BACKUP_NAME, UPLOAD_DIR, BackupError, call_backup, list_backups, save_upload
 from .client_links import ConnectionHostError, client_links, connection_host, npv_link, qr_svg, save_connection_host
 from .isp import lookup_isp
-from .models import ApiToken, AuditEvent, ClientConnection, PanelAppearance, TelegramBotConfig, VpnAccount
+from .models import ApiToken, AuditEvent, ClientConnection, PanelAppearance, VpnAccount
 from .password_policy import is_default_password
-from .secrets import decrypt_bot_token, decrypt_password, encrypt_bot_token
+from .secrets import decrypt_password
 from .system_metrics import get_system_metrics
-from .telegram_api import TelegramAPI, TelegramError
 
 
 logger = logging.getLogger(__name__)
@@ -948,100 +947,6 @@ def admin_password(context):
     user.save(update_fields=["password"])
     context.audit("administrator", "password", True)
     return {"username": user.get_username(), "password_changed": True}
-
-
-def telegram_state():
-    config = TelegramBotConfig.objects.filter(pk=1).first()
-    return {"https_required": True, "https_enabled": settings.TLS_ENABLED,
-            "configured": bool(config and config.token_ciphertext),
-            "enabled": bool(config and config.enabled),
-            "bot_username": (config.bot_username or None) if config else None,
-            "allowed_user_ids": list(config.allowed_user_ids) if config else []}
-
-
-@route("settings/telegram", "GET", FULL, "Telegram bot status (the token is never returned).", "Settings")
-def telegram_get(context):
-    return telegram_state()
-
-
-@route("settings/telegram", "PUT", FULL,
-       "Configure the Telegram bot (HTTPS only). Body: token (optional; omit to keep), allowed_user_ids "
-       "(list of up to 10 IDs), enabled.", "Settings")
-def telegram_set(context):
-    only_fields(context.body, "token", "allowed_user_ids", "enabled")
-    if not settings.TLS_ENABLED:
-        raise ops.OperationError("HTTPS is required to configure or use the Telegram bot.", status=409,
-                                 code="https_required")
-    config = TelegramBotConfig.objects.filter(pk=1).first()
-    token = context.body.get("token")
-    if token is not None and (not isinstance(token, str)
-                              or not re.fullmatch(r"[0-9]{5,15}:[A-Za-z0-9_-]{20,}", token.strip())):
-        raise ops.OperationError("The Telegram bot token format is invalid.", fields={"token": "invalid"})
-    ids = context.body.get("allowed_user_ids", list(config.allowed_user_ids) if config else [])
-    if (not isinstance(ids, list) or len(ids) > 10
-            or any(type(item) is not int or not 0 < item < 10 ** 20 for item in ids)):
-        raise ops.OperationError("allowed_user_ids must be a list of up to 10 positive integers.",
-                                 fields={"allowed_user_ids": "invalid"})
-    enabled = context.body.get("enabled", bool(config and config.enabled))
-    if type(enabled) is not bool:
-        raise ops.OperationError("enabled must be true or false.", fields={"enabled": "invalid"})
-    if enabled and not token and not (config and decrypt_bot_token(config.token_ciphertext)):
-        raise ops.OperationError("Send a bot token before enabling Telegram.", fields={"token": "required"})
-    bot_username = config.bot_username if config else ""
-    if token:
-        token = token.strip()
-        try:
-            identity = TelegramAPI(token).call("getMe", timeout=10)
-        except TelegramError as exc:
-            raise ops.OperationError(str(exc), status=502, code="telegram_failed") from exc
-        if not isinstance(identity, dict) or not identity.get("is_bot") or not identity.get("username"):
-            raise ops.OperationError("Telegram did not identify this token as a bot.", fields={"token": "invalid"})
-        bot_username = identity["username"][:64]
-    if config is None:
-        config = TelegramBotConfig(pk=1, owner=context.actor)
-    config.owner = context.actor
-    config.enabled = enabled
-    config.allowed_user_ids = list(dict.fromkeys(ids))
-    config.bot_username = bot_username
-    if token:
-        config.token_ciphertext = encrypt_bot_token(token)
-        config.last_update_id = 0
-    config.save()
-    context.audit("server", "telegram", True)
-    return telegram_state()
-
-
-@route("settings/telegram", "DELETE", FULL, "Remove the Telegram bot token and allowed IDs.", "Settings")
-def telegram_remove(context):
-    config = TelegramBotConfig.objects.filter(pk=1).first()
-    if config:
-        config.enabled = False
-        config.token_ciphertext = ""
-        config.bot_username = ""
-        config.allowed_user_ids = []
-        config.last_update_id = 0
-        config.save()
-    context.audit("server", "telegram", True)
-    return telegram_state()
-
-
-@route("settings/telegram/test", "POST", FULL, "Send a test message to every allowed Telegram ID.", "Settings")
-def telegram_test(context):
-    if not settings.TLS_ENABLED:
-        raise ops.OperationError("HTTPS is required to configure or use the Telegram bot.", status=409,
-                                 code="https_required")
-    config = TelegramBotConfig.objects.filter(pk=1).first()
-    token = decrypt_bot_token(config.token_ciphertext) if config else None
-    if not token or not config.allowed_user_ids:
-        raise ops.OperationError("Save a bot token and at least one Telegram user ID first.", status=409,
-                                 code="not_configured")
-    try:
-        api = TelegramAPI(token)
-        for user_id in config.allowed_user_ids:
-            api.send_message(user_id, "SSH VPN Panel: test message from the API.")
-    except TelegramError as exc:
-        raise ops.OperationError(f"Telegram test failed: {exc}", status=502, code="telegram_failed") from exc
-    return {"sent_to": list(config.allowed_user_ids)}
 
 
 # ---------------------------------------------------------------- OpenAPI

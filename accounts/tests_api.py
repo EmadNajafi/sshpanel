@@ -562,9 +562,8 @@ class ServerAndSettingsTests(ApiTestCase):
         self.admin.refresh_from_db()
         self.assertTrue(self.admin.check_password("brand-new"))
 
-    def test_telegram_requires_https(self):
-        self.assertFalse(self.get("settings/telegram").json()["configured"])
-        self.assertError(self.send("put", "settings/telegram", {"enabled": False}), 409, "https_required")
+    def test_telegram_bot_endpoints_are_gone(self):
+        self.assertError(self.get("settings/telegram"), 404, "not_found")
 
     def test_backups(self):
         with TemporaryDirectory() as directory:

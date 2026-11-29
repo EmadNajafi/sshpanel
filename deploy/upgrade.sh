@@ -28,6 +28,10 @@ fi
 load_panel_env
 backup_dir="/var/backups/sshvpn-panel/upgrade-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 install -d -m 0700 -o root -g root "$backup_dir"
+# Small servers get a 1 GiB swap file if they have none (see configure-swap.sh).
+if ! bash "$repo_dir/deploy/configure-swap.sh"; then
+  echo "Warning: the swap file could not be set up; continuing without it." >&2
+fi
 cp -a /etc/sshvpn/panel.env "$backup_dir/panel.env"
 cp -a /etc/nginx/sites-available/sshvpn-panel "$backup_dir/nginx-panel"
 if [[ -f /etc/ssh/sshvpn_sshd_config ]]; then
@@ -75,7 +79,7 @@ else
   printf 'VPN_SSH_PORT=%s\n' "$main_ssh_port" >> /etc/sshvpn/panel.env
 fi
 # Earlier catch-all setup reset this directory to root:root, which stopped the
-# panel user (Telegram bot) from reading panel.env. Repair it on every upgrade.
+# panel user from reading panel.env. Repair it on every upgrade.
 chown root:sshvpn-panel /etc/sshvpn
 chmod 0750 /etc/sshvpn
 chown root:sshvpn-panel /etc/sshvpn/panel.env
@@ -114,7 +118,6 @@ install -m 0644 "$repo_dir/deploy/sshvpn-policy.timer" /etc/systemd/system/sshvp
 install -m 0644 "$repo_dir/deploy/sshvpn-usage.service" /etc/systemd/system/sshvpn-usage.service
 install -m 0644 "$repo_dir/deploy/sshvpn-usage.timer" /etc/systemd/system/sshvpn-usage.timer
 install -m 0644 "$repo_dir/deploy/sshvpn-backup.service" /etc/systemd/system/sshvpn-backup.service
-install -m 0644 "$repo_dir/deploy/sshvpn-telegram.service" /etc/systemd/system/sshvpn-telegram.service
 if [[ ! -f /etc/sshvpn/backup-schedule.json ]]; then
   install -m 0644 "$repo_dir/deploy/sshvpn-backup.timer" /etc/systemd/system/sshvpn-backup.timer
 fi
@@ -182,8 +185,13 @@ if ! bash "$repo_dir/deploy/install-fail2ban.sh"; then
 fi
 systemctl enable --now sshvpn-policy.timer
 systemctl enable --now sshvpn-usage.timer
-systemctl enable --now sshvpn-telegram.service
-systemctl restart sshvpn-telegram.service
+# The built-in Telegram bot was removed (use the REST API instead).
+if [[ -e /etc/systemd/system/sshvpn-telegram.service ]]; then
+  systemctl disable --now sshvpn-telegram.service 2>/dev/null || true
+  rm -f -- /etc/systemd/system/sshvpn-telegram.service
+  systemctl daemon-reload
+  echo "Removed the Telegram bot service; integrations now use the REST API."
+fi
 systemctl enable sshvpn-udpgw.service
 systemctl restart sshvpn-udpgw.service
 systemctl is-active --quiet sshvpn-udpgw.service

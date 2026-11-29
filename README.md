@@ -57,6 +57,12 @@ Ubuntu's stock `sshd` jail is disabled because it counts every wrong password.
 
 If fail2ban cannot be installed, for example without access to the package mirror, install and upgrade print a warning and continue. Uninstall removes the jail and filter but keeps the fail2ban package.
 
+## Small servers: swap
+
+On servers with less than 2 GiB of RAM and no swap, install and upgrade add a 1 GiB swap file (`/swapfile`) with `vm.swappiness = 10`. Swap is a safety margin for many simultaneous VPN connections, upgrades and backups; with swappiness 10 it stays unused until memory is actually short. Existing swap is never changed. Servers that do not allow swap files (some containers) continue without it.
+
+The built-in Telegram bot was removed. To manage the panel from Telegram or another app, build it on the REST API. Upgrades stop and remove the old bot service.
+
 ## Backup and migration
 
 Open **Settings → Backup and restore**, create a backup, then download its `.tar.gz` file. No backup password is required. The archive is **not encrypted**: it includes the entire PostgreSQL database (administrators, VPN credentials, referrals, audit history and all other rows), the key required to decrypt VPN passwords, every managed VPN account's Linux login hash and lock state, account policy, password aging fields, and saved traffic totals. Every data member in new backups has a SHA-256 checksum verified before restoration. The source panel environment, Nginx and SSH configurations are also included in the archive for reference. Keep the archive private. Restore only archives you created yourself: an archive grants full panel access, and its database is restored with the panel's own unprivileged PostgreSQL role, never as the database superuser. Linux UIDs are reassigned on the destination to avoid conflicts. Active connections and their transient source IPs cannot be moved to another server; users reconnect after restore. Complete automatic backups run daily at a configurable time in `Asia/Tehran` (03:00 by default). They are named `sshpanel-auto-...tar.gz` and remain on the server until removed; monitor free disk space and download copies for off-server recovery. The saved-backup list offers Download, Restore, and Remove.
@@ -108,18 +114,6 @@ Open the full `http://localhost:8080/.../` URL printed by the installer on the c
 
 To remove the installation, inspect the plan with `sudo menu uninstall --dry-run`, then run `sudo menu uninstall` in an interactive terminal and type `DELETE SSHVPN`. This permanently removes the panel database, web administrators, VPN Linux accounts and their policies, all local panel backups, services, Nginx site, dedicated certificate, firewall tables, and `/root/sshpanel` checkout. It removes the panel's SSH/PAM hooks while preserving the current administrator SSH port. It also purges Nginx when no other site or custom configuration uses it. For a server already uninstalled with an older release, run `bash <(curl -fsSL https://raw.githubusercontent.com/EmadNajafi/sshpanel/main/deploy/purge-unused-nginx.sh)` from an interactive root Bash shell; it checks for other Nginx sites and asks for `PURGE NGINX`. PostgreSQL, unrelated sites, shared packages, and system journals remain. Download any backup you need before uninstalling.
 
-## Telegram administration bot
-
-Enable HTTPS for the panel before setting up the Telegram bot. On HTTP, the token form is hidden, configuration and test requests are rejected, polling stops, and automatic backups are not sent to Telegram. A saved bot resumes when HTTPS is enabled again. The token removal action remains available on HTTP. Then open **Settings → Telegram bot**. Create a bot with [@BotFather](https://t.me/BotFather), paste its token, and enable it. In a private chat with your bot, send `/id`; save the returned numeric ID in the settings page. Up to ten IDs can be allowed. The token is encrypted with the panel secret in PostgreSQL and is never displayed again. Only allowed IDs in private chats can run administrative commands. The service uses outgoing long polling over HTTPS and does not need a webhook, public Telegram port, or a change to the panel's private path. Use **Send test message** after entering the ID.
-
-The bot's `/help` menu covers the dashboard summary and resource usage, account search/details (including stored password and active IP), single and bulk creation, editing, password changes, enable/disable, 30/60/90-day extension, traffic reset, deletion, bulk account actions, audit history, backups, restore/removal, daily backup schedule, SSH/web port and path, and administrator password. Commands that can delete data or disrupt access require a separate confirmation button. The bot runs as the panel service user and invokes the same privileged account and backup helpers as the web panel. It does not expose the panel's uninstall command.
-
-To restore an archive from Telegram, send a `.tar.gz` document in the allowed private chat, then use the `/restore FILE` command returned by the bot. Telegram's cloud Bot API currently limits bot downloads to 20 MB; use the web restore form for larger incoming files.
-
-Each successful automatic backup is sent to every allowed Telegram ID. The Bot API currently limits uploaded documents to 50 MB, so this panel splits archives above 45 MiB into numbered parts; concatenate them in order to restore the original `.tar.gz`. Automatic backup creation still succeeds if Telegram delivery fails; inspect `journalctl -u sshvpn-backup.service` and use `/download FILE` to retry. The file is unencrypted and contains all administrators, VPN passwords, account hashes, and the panel secret. Telegram will store any backup and credential messages you send; remove them from the chat when no longer needed. Passwords typed into bot commands also pass through Telegram; the bot deletes those messages from the chat after reading them, but Telegram has already received them. Bot actions appear in the audit log with the Telegram ID that performed them. Restore files received by the bot are deleted after a restore attempt, or after one day if no restore is run.
-
-Only one server should poll a given bot token at a time. After restoring a full backup to another server, disable the bot on the old server or set a new token before enabling it on the destination.
-
 ## App import links (NPV Tunnel, Rocket Tunnel) and connection address
 
 Each account row has an **app import links** button (QR icon). It shows the account's import link and QR code for **NPV Tunnel** (`npvt-ssh://…`) or **Rocket Tunnel** (`https://rcktnl.site/i/…`); switch between the two apps in the dialog.
@@ -128,7 +122,6 @@ The user pastes the link in the app, or scans the code, and the SSH profile fill
 
 Links for both apps also appear:
 - on the bulk creation result and in its CSV
-- in the Telegram bot's user details
 - in the REST API
 
 **Settings → SSH access → Connection address for users** sets the domain or IP address clients connect to, for example a domain pointing at this server. It is used in copied connection details, app import links, the bot and the API. Leave it blank to use the panel address.
@@ -139,7 +132,7 @@ Other applications can manage the panel through a JSON API at `PANEL_URL/api/v1/
 
 - **Access levels:** `read`, `accounts` (create and manage VPN accounts, see passwords) or `full` (also server settings, backups and restore).
 - **Token options:** an expiry date and allowed client IP addresses.
-- **What it covers:** everything the panel and the Telegram bot can do, including bulk creation and bulk actions, live usage and connection IPs, the audit log, SSH port changes and the web address.
+- **What it covers:** everything the panel can do, including bulk creation and bulk actions, live usage and connection IPs, the audit log, SSH port changes and the web address.
 - **Security:** tokens are shown once and stored only as SHA-256 digests. They can only be created or revoked in the panel. API actions appear in the audit log with the token's name.
 - **HTTP:** on plain HTTP, tokens travel unencrypted. Enable HTTPS, or limit each token to its client's IP address.
 

@@ -75,7 +75,7 @@ class AccountViewsTests(TestCase):
         self.assertContains(self.client.get(reverse("settings_web")), 'id="panel-web-path"')
         self.assertNotContains(self.client.get(reverse("settings_web")), 'id="new-ssh-port"')
         self.assertContains(self.client.get(reverse("settings_admin")), 'class="settings-password-form"')
-        self.assertContains(self.client.get(reverse("settings_telegram")), 'id="telegram-bot"')
+        self.assertNotContains(self.client.get(reverse("panel_settings")), "Telegram")
         self.assertRedirects(
             self.client.post(reverse("stage_ssh_port"), {"port": "0"}),
             reverse("settings_ssh"), fetch_redirect_response=False,
