@@ -93,8 +93,18 @@ Responses are sent with `Cache-Control: no-store`.
 | `traffic_limit_bytes` | `null` means unlimited. |
 | `usage`, `online` | `null` when live counters are unavailable. |
 | `password` | Included only with `?include=password` (needs `accounts` access). It is `null` for passwords set before encrypted storage existed. |
+| `npv_link` | Included together with `password`: an NPV Tunnel import link (see below). It is `null` when the password is unavailable. |
 
-Single-account responses also contain `connection`, with `host`, `ssh_port` and `udpgw_port`. That is everything a client app needs to connect: `ssh -N -D 1080 -p SSH_PORT USERNAME@HOST`.
+Single-account responses also contain `connection`, with `host`, `ssh_port` and `udpgw_port`. That is everything a client app needs to connect: `ssh -N -D 1080 -p SSH_PORT USERNAME@HOST`. `host` is the **connection address** set in Settings → SSH access (`GET/PUT /settings/connection`); without one, it is the panel address.
+
+### NPV Tunnel links
+
+NPV Tunnel imports an SSH profile from a link: `npvt-ssh://` followed by the Base64 encoding of a JSON profile (`sshHost`, `sshPort`, `sshUsername`, `sshPassword`, `udpgwPort`, `remarks` = username, `sshConfigType` = `SSH-Direct`). The panel builds the same profile the app exports.
+
+Send the link to the user, who pastes it in the app or scans its QR code. It contains the password, so treat it like the password. Links are returned by:
+- `POST /accounts` and `POST /bulk/accounts`
+- `?include=password` on account reads
+- `GET /accounts/{u}/npv`
 
 ## Endpoints
 
@@ -122,6 +132,7 @@ Single-account responses also contain `connection`, with `host`, `ssh_port` and 
 | `POST /accounts/{u}/extend` | accounts | Add days. |
 | `POST /accounts/{u}/reset-traffic` | accounts | Start a new traffic period at zero without disconnecting. |
 | `GET /accounts/{u}/password` | accounts | Reveal the VPN password. |
+| `GET /accounts/{u}/npv` | accounts | NPV Tunnel import link (`npv_link`) and `connection`. Add `?qr=svg` for an inline SVG QR code (`qr_svg`). `409 password_unavailable` if no password is stored. |
 | `PUT /accounts/{u}/password` | accounts | Set a new VPN password. Active tunnels are closed. Body: `{"password": "…"}`. |
 | `GET /accounts/{u}/connections` | read | Live connections and their source IPs. |
 | `POST /accounts/{u}/move` | accounts | Change the position in the dashboard list. |
@@ -247,6 +258,8 @@ Notes on restoring:
 | Method & path | Level | Description |
 |---|---|---|
 | `GET /settings/ssh` | read | The SSH port shared by administrators and VPN accounts, any pending change, and the UDPGW port. |
+| `GET /settings/connection` | read | The address clients connect to: `host` (effective), `configured` (`null` means the panel address) and `panel_host`. |
+| `PUT /settings/connection` | full | `{"host": "vpn.example.com"}` sets the connection address used in connection details and NPV Tunnel links. A domain or IP only; `null` or `""` goes back to the panel address. |
 | `POST /settings/ssh/stage` | full | `{"port": N}` opens the new port next to the current one. |
 | `POST /settings/ssh/finalize` | full | Closes the old port. Only call it after a new SSH connection on the new port has worked from outside the server. |
 | `POST /settings/ssh/cancel` | full | Keep the original port. |

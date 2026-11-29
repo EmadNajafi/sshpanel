@@ -26,7 +26,8 @@ from .isp import lookup_isp
 from .password_policy import SESSION_FLAG as PASSWORD_CHANGE_FLAG, is_default_password
 from .backups import BACKUP_DIR, BACKUP_NAME, UPLOAD_DIR, BackupError, call_backup, list_backups, save_upload
 from .api_tokens import TokenError, create_token as create_api_token_record
-from .models import ApiToken, AuditEvent, PanelAppearance, TelegramBotConfig, VpnAccount, normalized_referral_code, referral_code_digest
+from .client_links import ConnectionHostError, connection_host, npv_link, qr_svg, save_connection_host
+from .models import ApiToken, AuditEvent, ClientConnection, PanelAppearance, TelegramBotConfig, VpnAccount, normalized_referral_code, referral_code_digest
 from .services import ProvisionError, call_helper, get_ssh_port
 from .secrets import decrypt_password, encrypt_password, encrypt_bot_token, decrypt_bot_token
 from .system_metrics import get_system_metrics
@@ -156,6 +157,7 @@ def dashboard(request):
         "bulk_create_form": BulkCreateAccountForm(),
         "bulk_create_token": bulk_token,
         "vpn_ssh_port": get_ssh_port(),
+        "vpn_host": connection_host(),
     })
 
 
@@ -346,9 +348,12 @@ def bulk_create_accounts(request):
         created.append({"username": username, "password": password, "referral_note": account.referral_note,
                         "expires_at": account.expires_at, "valid_days": data["valid_days"],
                         "first_connection": data["start_on_first_connection"]})
+    host, ssh_port = connection_host(), get_ssh_port()
+    for item in created:
+        item["npv_link"] = npv_link(item["username"], item["password"], host, ssh_port, settings.VPN_UDPGW_PORT)
     response = render(request, "bulk_create_result.html", {
         "created": created, "requested": data["count"], "failure": failure,
-        "vpn_ssh_port": get_ssh_port(), "panel_host": settings.ALLOWED_HOSTS[0],
+        "vpn_ssh_port": ssh_port, "panel_host": host,
         "traffic_gb": data["traffic_gb"], "max_connections": data["max_connections"],
     })
     response["Cache-Control"] = "no-store, private"
@@ -696,6 +701,43 @@ def account_password(request, pk):
 
 @staff_required
 @require_GET
+def account_npv(request, pk):
+    """NPV Tunnel import link and its QR code for one account."""
+    account = get_object_or_404(VpnAccount, pk=pk)
+    password = decrypt_password(account.password_ciphertext)
+    if not password:
+        response = JsonResponse({"error": "Password unavailable. Set a new password first."}, status=409)
+    else:
+        host, port = connection_host(), get_ssh_port()
+        link = npv_link(account.username, password, host, port, settings.VPN_UDPGW_PORT)
+        try:
+            svg = qr_svg(link)
+        except ImportError:
+            svg = None  # segno missing: the link still works without a QR code.
+        response = JsonResponse({"username": account.username, "link": link, "qr_svg": svg,
+                                 "host": host, "ssh_port": port, "udpgw_port": settings.VPN_UDPGW_PORT})
+    response["Cache-Control"] = "no-store, private"
+    return response
+
+
+@staff_required
+@require_POST
+def save_connection_address(request):
+    try:
+        host = save_connection_host(request.POST.get("host", ""))
+    except ConnectionHostError as exc:
+        messages.error(request, str(exc))
+    else:
+        record(request, "server", "connection-host", True)
+        if host:
+            messages.success(request, f"VPN clients now connect to {host}.")
+        else:
+            messages.success(request, "VPN clients now connect to the panel address.")
+    return redirect("settings_ssh")
+
+
+@staff_required
+@require_GET
 def panel_settings(request, section=None):
     context = {"section": section}
     if section == "ssh":
@@ -704,6 +746,8 @@ def panel_settings(request, section=None):
         except (ProvisionError, ValueError):
             context["pending_port"] = None
         context["ssh_port"] = get_ssh_port()
+        context["connection_host"] = ClientConnection.objects.filter(pk=1).values_list("host", flat=True).first() or ""
+        context["panel_host"] = settings.ALLOWED_HOSTS[0]
         context["udpgw_port"] = settings.VPN_UDPGW_PORT
     elif section == "web":
         try:

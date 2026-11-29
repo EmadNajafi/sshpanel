@@ -123,6 +123,17 @@ class TelegramBotConfig(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
 
+class ClientConnection(models.Model):
+    """Address VPN clients connect to (one row, pk=1).
+
+    It may differ from the panel address, for example a domain that points at
+    this server. Empty means the panel's configured host.
+    """
+
+    host = models.CharField(max_length=253, blank=True, default="")
+    updated_at = models.DateTimeField(auto_now=True)
+
+
 class PanelAppearance(models.Model):
     """Language shared by the panel, including the sign-in page on new devices."""
 

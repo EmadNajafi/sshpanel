@@ -13,6 +13,7 @@ import shlex
 import time
 import uuid
 
+from django.conf import settings
 from django.db import IntegrityError, close_old_connections
 from django.db.models import F, Q
 from django.utils import timezone
@@ -20,6 +21,7 @@ from django.utils import timezone
 from .backups import BACKUP_DIR, BACKUP_NAME, UPLOAD_DIR, BackupError, call_backup, list_backups
 from .forms import BulkCreateAccountForm, CreateAccountForm, EditAccountForm, USERNAME_RE
 from .models import AuditEvent, TelegramBotConfig, VpnAccount
+from .client_links import connection_host, npv_link
 from .secrets import decrypt_bot_token, decrypt_password, encrypt_password
 from .services import ProvisionError, call_helper, get_ssh_port
 from .system_metrics import get_system_metrics
@@ -401,8 +403,16 @@ def user_text(username):
         f"معرف: {account.referral_note or account.referral_code or '—'}\n"
         f"آنلاین: {usage.get('connections', 0)}\n"
         f"IP: {', '.join(usage.get('ips', [])) or '—'}\n"
-        f"هاست: {live_panel_values().get('PANEL_DOMAIN', '—')} | پورت SSH: {get_ssh_port()}"
-    )
+        f"هاست: {connection_host()} | پورت SSH: {get_ssh_port()}"
+    ) + npv_section(account)
+
+
+def npv_section(account):
+    password = decrypt_password(account.password_ciphertext)
+    if not password:
+        return ""
+    link = npv_link(account.username, password, connection_host(), get_ssh_port(), settings.VPN_UDPGW_PORT)
+    return f"\n\nلینک NPV Tunnel (در برنامه paste کنید):\n{link}"
 
 
 def create_user(config, args):
