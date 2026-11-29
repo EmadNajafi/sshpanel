@@ -11,7 +11,6 @@ Every response is JSON (except backup downloads) and is sent with
 from dataclasses import dataclass
 import json
 import logging
-import math
 import re
 
 from django.conf import settings
@@ -28,7 +27,7 @@ from .api_tokens import TokenError, authenticate
 from .backups import BACKUP_DIR, BACKUP_NAME, UPLOAD_DIR, BackupError, call_backup, list_backups, save_upload
 from .client_links import ConnectionHostError, client_links, connection_host, npv_link, qr_svg, save_connection_host
 from .isp import lookup_isp
-from .models import ApiToken, AuditEvent, ClientConnection, PanelAppearance, VpnAccount
+from .models import ApiToken, AuditEvent, ClientConnection, PanelAppearance, VpnAccount, days_remaining
 from .password_policy import is_default_password
 from .secrets import decrypt_password
 from .system_metrics import get_system_metrics
@@ -239,8 +238,7 @@ def serialize_account(account, usage, now, *, include_password=False, position=N
         "online": bool(entry and entry["connections"] > 0) if entry is not None else None,
         "created_at": iso(account.created_at),
         "expires_at": iso(account.expires_at),
-        "days_remaining": (max(0, math.ceil((account.expires_at - now).total_seconds() / 86400))
-                           if account.expires_at is not None else None),
+        "days_remaining": days_remaining(account.expires_at, now),
         "start_on_first_connection": account.valid_days is not None,
         "valid_days": account.valid_days,
         "activated_at": iso(account.activated_at),
