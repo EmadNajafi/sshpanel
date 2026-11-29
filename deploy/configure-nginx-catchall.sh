@@ -27,7 +27,8 @@ if [[ -e $default_link || -L $default_link ]]; then
     echo 'A custom default Nginx site exists; leaving it unchanged.' >&2
     exit 0
   fi
-  if dpkg -V nginx-common 2>/dev/null | grep -Fq " $default_site"; then
+  # grep without -q reads all input, so dpkg is never cut off (pipefail).
+  if dpkg -V nginx-common 2>/dev/null | grep -F " $default_site" >/dev/null; then
     echo 'The Ubuntu default Nginx site was customized; leaving it unchanged.' >&2
     exit 0
   fi

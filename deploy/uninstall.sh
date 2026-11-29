@@ -127,7 +127,7 @@ if [[ $(grep -Fxc "$hook" "$pam_config" || true) != 1 ]] || \
   exit 1
 fi
 awk -v hook="$hook" '$0 != hook { print }' "$pam_config" > "$temp_dir/pam-sshd"
-if grep -RFl 'sshvpn_login' /etc/nginx/sites-available /etc/nginx/conf.d 2>/dev/null | grep -Fvx -e "$site" -e /etc/nginx/conf.d/sshvpn-rate.conf | grep -q .; then
+if grep -RFl 'sshvpn_login' /etc/nginx/sites-available /etc/nginx/conf.d 2>/dev/null | grep -Fvx -e "$site" -e /etc/nginx/conf.d/sshvpn-rate.conf | grep . >/dev/null; then
   echo 'Another Nginx site uses the panel rate limit zone; no changes made.' >&2
   exit 1
 fi
@@ -227,7 +227,7 @@ if [[ $panel_domain =~ ^[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}$ ]] && \
    [[ -f /etc/letsencrypt/live/$panel_domain/cert.pem ]] && \
    openssl x509 -in "/etc/letsencrypt/live/$panel_domain/cert.pem" -noout -ext subjectAltName | \
      grep -Eq "^[[:space:]]*DNS:$panel_domain[[:space:]]*$" && \
-   ! grep -RFl -- "/etc/letsencrypt/live/$panel_domain/" /etc/nginx /etc/apache2 2>/dev/null | grep -q .; then
+   ! grep -RFl -- "/etc/letsencrypt/live/$panel_domain/" /etc/nginx /etc/apache2 2>/dev/null | grep . >/dev/null; then
   certbot delete --cert-name "$panel_domain" --non-interactive || \
     echo "Certificate $panel_domain could not be removed; remove it manually." >&2
 fi
