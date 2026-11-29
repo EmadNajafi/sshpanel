@@ -178,11 +178,16 @@ if ! /usr/sbin/sshd -t || ! systemctl reload ssh; then
   exit 1
 fi
 
-systemctl disable --now sshvpn-policy.timer sshvpn-usage.timer sshvpn-backup.timer sshvpn-telegram.service sshvpn-panel.service 2>/dev/null || true
-systemctl stop sshvpn-policy.service sshvpn-usage.service sshvpn-backup.service 2>/dev/null || true
-systemctl disable --now sshvpn-sshd.service 2>/dev/null || true
-systemctl disable --now sshvpn-udpgw.service 2>/dev/null || true
-systemctl disable --now sshvpn-egress.service 2>/dev/null || true
+# One unit per call: `systemctl disable --now A B` changes nothing at all when
+# any listed unit does not exist (for example services from older or newer
+# releases), which would leave the panel running and stop the uninstall.
+for unit in sshvpn-policy.timer sshvpn-usage.timer sshvpn-backup.timer sshvpn-telegram.service \
+            sshvpn-panel.service sshvpn-sshd.service sshvpn-udpgw.service sshvpn-egress.service; do
+  systemctl disable --now "$unit" 2>/dev/null || true
+done
+for unit in sshvpn-policy.service sshvpn-usage.service sshvpn-backup.service; do
+  systemctl stop "$unit" 2>/dev/null || true
+done
 if [[ -x /usr/local/sbin/sshvpnctl ]]; then
   /usr/local/sbin/sshvpnctl disconnect-all || true
 fi
@@ -244,6 +249,17 @@ rm -f -- /etc/systemd/system/sshvpn-egress.service /etc/systemd/system/sshvpn-pa
 systemctl daemon-reload
 systemctl reset-failed sshvpn-egress.service sshvpn-panel.service sshvpn-policy.service sshvpn-usage.service 2>/dev/null || true
 
+# userdel refuses a user that still owns processes (a panel worker that
+# outlived its service, for example); end them first.
+for service_user in sshvpn-panel sshvpn-udpgw; do
+  if id "$service_user" >/dev/null 2>&1; then
+    pkill -KILL -u "$service_user" 2>/dev/null || true
+    for _ in $(seq 1 20); do
+      pgrep -u "$service_user" >/dev/null || break
+      sleep 0.25
+    done
+  fi
+done
 if id sshvpn-panel >/dev/null 2>&1; then userdel sshvpn-panel; fi
 if getent group sshvpn-panel >/dev/null; then groupdel sshvpn-panel; fi
 if getent group sshvpn >/dev/null; then groupdel sshvpn; fi
