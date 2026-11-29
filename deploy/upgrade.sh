@@ -18,6 +18,12 @@ if [[ ! -f /opt/ssh-vpn-panel/manage.py || ! -x /opt/ssh-vpn-panel/.venv/bin/pyt
 fi
 /usr/sbin/sshd -t
 
+if [[ -e /etc/ssh/sshvpn_sshd_config && -e /etc/sshvpn/ssh-port-pending.json ]]; then
+  # Releases with a dedicated VPN SSH listener used this file for a change of
+  # that listener's port; this release would read it as a main SSH port change.
+  echo "Cancel the pending VPN SSH port change in panel settings, then upgrade again." >&2; exit 1
+fi
+
 # Preserve the live configuration, application code, and database before copying files.
 load_panel_env
 backup_dir="/var/backups/sshvpn-panel/upgrade-$(date -u +%Y%m%dT%H%M%SZ)-$$"
@@ -158,8 +164,16 @@ fi
 systemctl enable sshvpn-egress
 /usr/local/sbin/sshvpnctl usage-sync
 sshvpn-configure-main-ssh "$backup_dir"
+# VPN accounts use the main SSH port (configured above, which also removes the
+# DenyGroups drop-in). Retire any dedicated VPN listener from earlier releases;
+# its config was saved to $backup_dir before this upgrade changed anything.
 if systemctl cat sshvpn-sshd.service >/dev/null 2>&1; then
   systemctl disable --now sshvpn-sshd.service
+fi
+if [[ -e /etc/systemd/system/sshvpn-sshd.service || -e /etc/ssh/sshvpn_sshd_config ]]; then
+  rm -f -- /etc/systemd/system/sshvpn-sshd.service /etc/ssh/sshvpn_sshd_config
+  systemctl daemon-reload
+  echo "Removed the dedicated VPN SSH listener; VPN accounts use the main SSH port."
 fi
 systemctl enable --now sshvpn-policy.timer
 systemctl enable --now sshvpn-usage.timer
