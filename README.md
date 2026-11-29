@@ -99,16 +99,18 @@ Each successful automatic backup is sent to every allowed Telegram ID. The Bot A
 
 Only one server should poll a given bot token at a time. After restoring a full backup to another server, disable the bot on the old server or set a new token before enabling it on the destination.
 
-## NPV Tunnel links and connection address
+## App import links (NPV Tunnel, Rocket Tunnel) and connection address
 
-Each account row has an **NPV Tunnel** button. It shows the account's import link (`npvt-ssh://…`) and a QR code: the user pastes the link in NPV Tunnel, or scans the code, and the SSH profile fills in automatically (host, SSH port, username, password, UDPGW port; the profile is named after the username). The link contains the password, so send it only to that user.
+Each account row has an **app import links** button (QR icon). It shows the account's import link and QR code for **NPV Tunnel** (`npvt-ssh://…`) or **Rocket Tunnel** (`https://rcktnl.site/i/…`); switch between the two apps in the dialog.
 
-Links also appear:
+The user pastes the link in the app, or scans the code, and the SSH profile fills in automatically: host, SSH port, username, password and UDPGW port. The profile is named after the username. The link contains the password, so send it only to that user.
+
+Links for both apps also appear:
 - on the bulk creation result and in its CSV
 - in the Telegram bot's user details
 - in the REST API
 
-**Settings → SSH access → Connection address for users** sets the domain or IP address clients connect to, for example a domain pointing at this server. It is used in copied connection details, NPV Tunnel links, the bot and the API. Leave it blank to use the panel address.
+**Settings → SSH access → Connection address for users** sets the domain or IP address clients connect to, for example a domain pointing at this server. It is used in copied connection details, app import links, the bot and the API. Leave it blank to use the panel address.
 
 ## REST API
 

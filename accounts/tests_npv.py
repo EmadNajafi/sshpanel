@@ -63,6 +63,57 @@ class LinkFormatTests(TestCase):
         self.assertTrue(svg.startswith("<svg"))
 
 
+def mp_str(text):
+    data = text.encode()
+    return bytes([0xA0 | len(data)]) + data
+
+
+class RocketLinkTests(TestCase):
+    """Rocket Tunnel: https://rcktnl.site/i/ + urlquote(b64(version LE16 + zlib(msgpack)))."""
+
+    # Byte layout of a profile exported by Rocket Tunnel, written out by hand
+    # (map16 everywhere, numeric string keys) with made-up values.
+    EXPECTED_PAYLOAD = (
+        b"\x91\xde\x00\x09"
+        + mp_str("0") + mp_str("ssh_direct")
+        + mp_str("1") + mp_str("testuser")
+        + mp_str("2") + mp_str("vpn.example.com")
+        + mp_str("3") + b"\xcd\x08\xae"  # 2222
+        + mp_str("4") + mp_str("testuser")
+        + mp_str("5") + mp_str("testpass")
+        + mp_str("6") + b"\xde\x00\x02" + mp_str("hostname") + mp_str("127.0.0.1") + mp_str("port") + b"\xcd\x1c\x86"
+        + mp_str("9") + mp_str("password")
+        + mp_str("18") + b"\xc3"
+    )
+
+    def test_payload_matches_app_layout(self):
+        from .client_links import ROCKET_PREFIX, rocket_link
+        import urllib.parse
+        import zlib
+        link = rocket_link("testuser", "testpass", "vpn.example.com", 2222, 7302)
+        self.assertTrue(link.startswith(ROCKET_PREFIX))
+        token = link[len(ROCKET_PREFIX):]
+        self.assertNotRegex(token, r"[+/=]")  # Base64 specials are percent-encoded, as in app links.
+        raw = base64.b64decode(urllib.parse.unquote(token))
+        self.assertEqual(raw[:2], b"\x05\x00")
+        self.assertEqual(zlib.decompress(raw[2:]), self.EXPECTED_PAYLOAD)
+
+    def test_round_trip_unicode_and_long_values(self):
+        from .client_links import decode_rocket_link, rocket_link
+        long_password = "p" * 40 + "ü"
+        profile = decode_rocket_link(rocket_link("ali", long_password, "203.0.113.5", 5656, 7300))
+        self.assertEqual((profile["5"], profile["3"], profile["6"]["port"], profile["1"]),
+                         (long_password, 5656, 7300, "ali"))
+        self.assertIsNone(rocket_link("ali", "", "h.example", 1, 2))
+
+    def test_client_links_lists_both_apps(self):
+        from .client_links import client_links, decode_rocket_link
+        links = client_links("ali", "pw", "h.example.com", 22, 7302)
+        self.assertEqual(set(links), {"npv_tunnel", "rocket_tunnel"})
+        self.assertEqual(decode_npv_link(links["npv_tunnel"])["sshHost"], "h.example.com")
+        self.assertEqual(decode_rocket_link(links["rocket_tunnel"])["2"], "h.example.com")
+
+
 class ConnectionHostTests(TestCase):
     def test_valid_hosts_are_normalized(self):
         for raw, expected in (("VPN.Example.com", "vpn.example.com"), (" ir.stellarlink.ir. ", "ir.stellarlink.ir"),
@@ -146,17 +197,35 @@ class PanelTests(TestCase):
         self.assertEqual(response.status_code, 200)
         created = response.context["created"]
         self.assertEqual(len(created), 2)
+        from .client_links import decode_rocket_link
         for item in created:
             self.assertEqual(decode_npv_link(item["npv_link"])["sshPassword"], item["password"])
+            self.assertEqual(decode_rocket_link(item["rocket_link"])["5"], item["password"])
             self.assertContains(response, item["npv_link"])
+            self.assertContains(response, item["rocket_link"])
 
-    def test_telegram_user_text_includes_link(self):
+    def test_telegram_user_text_includes_links(self):
         from accounts.telegram_bot import user_text
+        from .client_links import decode_rocket_link
         save_connection_host("ir.example.com")
         text = user_text("alice")
         self.assertIn("هاست: ir.example.com", text)
-        link = text.split("\n")[-1]
-        self.assertEqual(decode_npv_link(link)["sshPassword"], "secret-1")
+        lines = text.split("\n")
+        npv = next(line for line in lines if line.startswith("npvt-ssh://"))
+        rocket = next(line for line in lines if line.startswith("https://rcktnl.site/i/"))
+        self.assertEqual(decode_npv_link(npv)["sshPassword"], "secret-1")
+        self.assertEqual(decode_rocket_link(rocket)["2"], "ir.example.com")
+
+    def test_dialog_endpoint_returns_both_apps(self):
+        from .client_links import decode_rocket_link
+        body = self.client.get(reverse("account_npv", args=[self.account.pk])).json()
+        self.assertEqual(set(body["apps"]), {"npv_tunnel", "rocket_tunnel"})
+        rocket = decode_rocket_link(body["apps"]["rocket_tunnel"]["link"])
+        self.assertEqual((rocket["4"], rocket["5"], rocket["6"]["port"]), ("alice", "secret-1", 7302))
+        self.assertTrue(body["apps"]["rocket_tunnel"]["qr_svg"].startswith("<svg"))
+        self.assertEqual(body["link"], body["apps"]["npv_tunnel"]["link"])
+        page = self.client.get(reverse("dashboard"))
+        self.assertContains(page, 'data-client-app="rocket_tunnel"')
 
 
 @override_settings(ALLOWED_HOSTS=["localhost"], VPN_UDPGW_PORT=7302)
@@ -201,6 +270,18 @@ class ApiTests(TestCase):
         body = self.call("post", "bulk/accounts", self.full, {"count": 2, "prefix": "u", "valid_days": 3}).json()
         for item in body["created"]:
             self.assertEqual(decode_npv_link(item["npv_link"])["sshPassword"], item["password"])
+
+    def test_rocket_links_in_api(self):
+        from .client_links import decode_rocket_link
+        body = self.call("get", "accounts/alice?include=password", self.full).json()
+        self.assertEqual(decode_rocket_link(body["rocket_link"])["5"], "pw1")
+        self.assertNotIn("rocket_link", self.call("get", "accounts/alice", self.full).json())
+        body = self.call("post", "bulk/accounts", self.full, {"count": 1, "prefix": "r", "valid_days": 3}).json()
+        self.assertEqual(decode_rocket_link(body["created"][0]["rocket_link"])["5"], body["created"][0]["password"])
+        body = self.call("get", "accounts/alice/links?qr=svg", self.full).json()
+        self.assertEqual(decode_rocket_link(body["apps"]["rocket_tunnel"]["link"])["2"], "ir.example.com")
+        self.assertTrue(body["apps"]["npv_tunnel"]["qr_svg"].startswith("<svg"))
+        self.assertEqual(self.call("get", "accounts/alice/links", self.read).status_code, 403)
 
     def test_connection_setting(self):
         self.assertEqual(self.call("get", "settings/connection", self.read).json()["configured"], "ir.example.com")

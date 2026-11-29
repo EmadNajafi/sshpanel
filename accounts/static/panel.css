@@ -171,6 +171,9 @@ tr[data-account-username][hidden] { display: none; }
 .telegram-secondary-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 15px; }
 .api-subheading { margin: 26px 0 12px; font-size: 15px; }
 .npv-qr { display: flex; justify-content: center; margin: 14px 0; }
+.client-app-switch { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 10px; border: 1px solid var(--line, #d6dfeb); border-radius: 11px; }
+.client-app-switch button { padding: 7px 14px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 12px; font-weight: 750; cursor: pointer; }
+.client-app-switch button.is-active { background: var(--blue, #2f6fed); color: #fff; }
 .npv-qr svg { width: min(280px, 100%); height: auto; border-radius: 10px; background: #fff; }
 .npv-link-text { min-height: 90px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; word-break: break-all; }
 .connection-address-form { margin-top: 18px; }

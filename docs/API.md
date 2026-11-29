@@ -93,18 +93,23 @@ Responses are sent with `Cache-Control: no-store`.
 | `traffic_limit_bytes` | `null` means unlimited. |
 | `usage`, `online` | `null` when live counters are unavailable. |
 | `password` | Included only with `?include=password` (needs `accounts` access). It is `null` for passwords set before encrypted storage existed. |
-| `npv_link` | Included together with `password`: an NPV Tunnel import link (see below). It is `null` when the password is unavailable. |
+| `npv_link`, `rocket_link` | Included together with `password`: NPV Tunnel and Rocket Tunnel import links (see below). They are `null` when the password is unavailable. |
 
 Single-account responses also contain `connection`, with `host`, `ssh_port` and `udpgw_port`. That is everything a client app needs to connect: `ssh -N -D 1080 -p SSH_PORT USERNAME@HOST`. `host` is the **connection address** set in Settings → SSH access (`GET/PUT /settings/connection`); without one, it is the panel address.
 
-### NPV Tunnel links
+### App import links (NPV Tunnel, Rocket Tunnel)
 
-NPV Tunnel imports an SSH profile from a link: `npvt-ssh://` followed by the Base64 encoding of a JSON profile (`sshHost`, `sshPort`, `sshUsername`, `sshPassword`, `udpgwPort`, `remarks` = username, `sshConfigType` = `SSH-Direct`). The panel builds the same profile the app exports.
+Both apps import an SSH profile from a link. The panel builds the same profile each app exports; the profile name is the username.
+
+| App | Field | Link format |
+|---|---|---|
+| NPV Tunnel | `npv_link` | `npvt-ssh://` + Base64 of a JSON profile (`sshHost`, `sshPort`, `sshUsername`, `sshPassword`, `udpgwPort`, `remarks`, `sshConfigType` = `SSH-Direct`). |
+| Rocket Tunnel | `rocket_link` | `https://rcktnl.site/i/` + URL-encoded Base64 of a 2-byte format version (5) followed by a zlib-compressed MessagePack profile (type `ssh_direct`, host, port, username, password, UDPGW on 127.0.0.1). |
 
 Send the link to the user, who pastes it in the app or scans its QR code. It contains the password, so treat it like the password. Links are returned by:
 - `POST /accounts` and `POST /bulk/accounts`
 - `?include=password` on account reads
-- `GET /accounts/{u}/npv`
+- `GET /accounts/{u}/links` (both apps) and `GET /accounts/{u}/npv` (NPV only)
 
 ## Endpoints
 
@@ -132,6 +137,7 @@ Send the link to the user, who pastes it in the app or scans its QR code. It con
 | `POST /accounts/{u}/extend` | accounts | Add days. |
 | `POST /accounts/{u}/reset-traffic` | accounts | Start a new traffic period at zero without disconnecting. |
 | `GET /accounts/{u}/password` | accounts | Reveal the VPN password. |
+| `GET /accounts/{u}/links` | accounts | Import links for every supported app: `apps.npv_tunnel.link`, `apps.rocket_tunnel.link`, plus `connection`. Add `?qr=svg` for an inline SVG QR code per app (`qr_svg`). `409 password_unavailable` if no password is stored. |
 | `GET /accounts/{u}/npv` | accounts | NPV Tunnel import link (`npv_link`) and `connection`. Add `?qr=svg` for an inline SVG QR code (`qr_svg`). `409 password_unavailable` if no password is stored. |
 | `PUT /accounts/{u}/password` | accounts | Set a new VPN password. Active tunnels are closed. Body: `{"password": "…"}`. |
 | `GET /accounts/{u}/connections` | read | Live connections and their source IPs. |
