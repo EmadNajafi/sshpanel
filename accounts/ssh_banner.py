@@ -22,12 +22,23 @@ CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 LANGUAGES = ("fa", "en")
 
 DEFAULT_TEMPLATE = (
+    "کاربر: {username}\n"
+    "وضعیت: {status}\n"
+    "انقضا: {expiry}\n"
+    "روز باقی‌مانده: {days_left}\n"
+    "مصرف: {traffic_used} از {traffic_limit}\n"
+    "حداکثر اتصال: {max_connections}\n"
+)
+
+
+# Earlier default texts; see migration 0016.
+LEGACY_DEFAULTS = (
     "👤 کاربر: {username}\n"
     "📌 وضعیت: {status}\n"
     "📅 انقضا: {expiry}\n"
     "⏳ روز باقی‌مانده: {days_left}\n"
     "📊 مصرف: {traffic_used} از {traffic_limit}\n"
-    "🔌 حداکثر اتصال: {max_connections}\n"
+    "🔌 حداکثر اتصال: {max_connections}\n",
 )
 
 
@@ -41,7 +52,8 @@ def current_settings():
     row = SshBanner.objects.filter(pk=1).first()
     if row is None:
         return {"enabled": False, "template": DEFAULT_TEMPLATE, "language": "fa"}
-    return {"enabled": row.enabled, "template": row.template or DEFAULT_TEMPLATE, "language": row.language}
+    template = DEFAULT_TEMPLATE if not row.template or row.template in LEGACY_DEFAULTS else row.template
+    return {"enabled": row.enabled, "template": template, "language": row.language}
 
 
 def clean(enabled, template, language):

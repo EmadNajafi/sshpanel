@@ -51,7 +51,7 @@ class ValuesTests(unittest.TestCase):
         values = self.values()
         self.assertEqual(values["expiry"], "1405/10/05")
         self.assertEqual(values["days_left"], "27")  # same calendar rule as the panel and ShahanPanel
-        self.assertEqual(values["status"], "فعال")
+        self.assertEqual(values["status"], "✅ فعال")
         self.assertEqual(values["traffic_used"], "12.00 GB")
         self.assertEqual(values["traffic_limit"], "50.00 GB")
         self.assertEqual(values["traffic_left"], "38.00 GB")
@@ -60,14 +60,14 @@ class ValuesTests(unittest.TestCase):
     def test_english_values_use_gregorian_dates(self):
         values = self.values(language="en")
         self.assertEqual(values["expiry"], "2026-12-26")
-        self.assertEqual(values["status"], "Active")
+        self.assertEqual(values["status"], "✅ Active")
 
     def test_waiting_for_first_connection(self):
         policy = {**POLICY, "expires_at": None, "valid_days": 30}
         values = self.values(policy)
         self.assertEqual(values["expiry"], "30 روز پس از اولین اتصال")
         self.assertEqual(values["days_left"], "30")
-        self.assertEqual(values["status"], "در انتظار اولین اتصال")
+        self.assertEqual(values["status"], "✅ در انتظار اولین اتصال")
 
     def test_unlimited(self):
         policy = {**POLICY, "expires_at": None, "max_connections": None, "traffic_limit_bytes": None}
@@ -76,11 +76,11 @@ class ValuesTests(unittest.TestCase):
                           values["max_connections"]), ("نامحدود",) * 5)
 
     def test_statuses(self):
-        self.assertEqual(self.values(now=POLICY["expires_at"] + 1)["status"], "منقضی شده")
+        self.assertEqual(self.values(now=POLICY["expires_at"] + 1)["status"], "❌ منقضی شده")
         self.assertEqual(self.values(now=POLICY["expires_at"] + 1)["days_left"], "0")
-        self.assertEqual(self.values(locked=True)["status"], "غیرفعال")
+        self.assertEqual(self.values(locked=True)["status"], "❌ غیرفعال")
         self.assertEqual(self.values(usage={"upload_bytes": 50 * 1024 ** 3, "download_bytes": 1})["status"],
-                         "حجم تمام شده")
+                         "❌ حجم تمام شده")
 
     def test_unknown_usage(self):
         account = banner.account_values("ir7009", POLICY, False, None, "en", NOW)
@@ -234,6 +234,19 @@ class SyncTests(unittest.TestCase):
         self.assertTrue(self.include.exists())
         self.assertEqual(self.reloads, 0)
         self.assertFalse(banner.include_active())
+
+    def test_default_text_has_no_emoji_except_the_status_icon(self):
+        values = banner.account_values("ali", POLICY, False, {}, "fa", NOW)
+        text = banner.render(banner.DEFAULT_TEMPLATE, values)
+        self.assertTrue(text.startswith("کاربر: ali\nوضعیت: ✅ فعال\n"))
+        self.assertEqual([char for char in text if ord(char) > 0x2000 and char not in "\u200c"], ["✅"])
+
+    def test_old_default_text_follows_the_new_default(self):
+        (self.root / "banner.json").write_text(json.dumps(
+            {"enabled": True, "template": banner.LEGACY_DEFAULTS[0], "language": "fa"}), encoding="utf-8")
+        self.assertEqual(banner.load_settings()["template"], banner.DEFAULT_TEMPLATE)
+        banner.sync()
+        self.assertNotIn("👤", (self.root / "banners" / "ali.txt").read_text(encoding="utf-8"))
 
     def test_defaults_when_never_configured(self):
         settings = banner.load_settings()
