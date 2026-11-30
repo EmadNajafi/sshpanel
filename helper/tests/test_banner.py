@@ -166,8 +166,9 @@ class SyncTests(unittest.TestCase):
         days = banner.days_remaining(POLICY["expires_at"], int(banner.time.time()))
         self.assertEqual((self.root / "banners" / "ali.txt").read_text(encoding="utf-8"), f"ali: {days}\n")
         content = self.include.read_text()
-        self.assertIn("Match Group sshvpn User ali\n    Banner ", content)
-        self.assertIn("Match Group sshvpn User reza\n", content)
+        self.assertIn("Match User ali\n    Banner ", content)
+        self.assertIn("Match User reza\n", content)
+        self.assertNotIn("Group", content.replace(banner.INCLUDE_HEADER, ""))
         self.assertEqual(self.reloads, 1)
         self.assertEqual(json.loads((self.root / "banner.json").read_text(encoding="utf-8"))["enabled"], True)
 
@@ -202,6 +203,30 @@ class SyncTests(unittest.TestCase):
             banner.sync()
         self.assertEqual(self.include.read_text(), good)
         self.assertEqual(self.reloads, 1)
+
+    def test_failed_save_keeps_previous_helper_settings(self):
+        self.save(template="old {username}")
+        before = (self.root / "banner.json").read_text(encoding="utf-8")
+        self.accounts = ["ali", "reza", "sara"]
+        self.sshd_ok = False
+        with self.assertRaises(RuntimeError):
+            self.save(template="new {username}")
+        self.assertEqual((self.root / "banner.json").read_text(encoding="utf-8"), before)
+
+    def test_failed_reload_is_retried_on_next_run(self):
+        self.save()
+        good = self.include.read_text()
+        self.accounts = ["ali", "reza", "sara"]
+
+        def broken_reload():
+            raise RuntimeError("reload failed")
+
+        with patch.object(sys.modules["sshvpn_port"], "reload_ssh", side_effect=broken_reload):
+            with self.assertRaisesRegex(RuntimeError, "reload failed"):
+                banner.sync()
+        self.assertEqual(self.include.read_text(), good)  # unchanged, so the next run retries
+        self.assertTrue(banner.sync()["reloaded"])
+        self.assertIn("User sara", self.include.read_text())
 
     def test_no_reload_until_sshd_config_includes_the_file(self):
         self.sshd_config.write_text("Match Group sshvpn\n    ForceCommand /usr/sbin/nologin\n")

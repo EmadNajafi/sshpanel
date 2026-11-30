@@ -130,7 +130,7 @@ Links for both apps also appear:
 
 **Settings → SSH access → SSH banner** shows each VPN user their own account details while connecting in apps such as NPV Tunnel and Rocket Tunnel. Write the text with placeholders — `{username}`, `{status}`, `{expiry}`, `{days_left}`, `{traffic_used}`, `{traffic_limit}`, `{traffic_left}`, `{max_connections}` — and choose whether generated values are Persian (Persian calendar dates) or English. Days left follow the dashboard's Tehran calendar-day count.
 
-Each account gets its own banner file in `/etc/sshvpn/banners/`, refreshed every minute by `sshvpn-policy.timer`; `/etc/sshvpn/ssh-banners.conf` has one `Match Group sshvpn User NAME` block per account and is included at the end of the managed block in `sshd_config`. Usernames that do not exist and administrators get no banner. SSH is reloaded only when accounts are added or removed, and a configuration that `sshd -t` rejects is rolled back. SSH sends the banner before checking the password, so anyone who tries a username sees that account's details. The settings are stored in the panel database and are part of backups.
+Each account gets its own banner file in `/etc/sshvpn/banners/`, refreshed every minute by `sshvpn-policy.timer`; `/etc/sshvpn/ssh-banners.conf` has one `Match User NAME` block per VPN account and is included at the end of the managed block in `sshd_config`. Usernames that do not exist and administrators get no banner. SSH is reloaded only when accounts are added or removed, and a configuration that `sshd -t` rejects is rolled back. SSH sends the banner before checking the password, so anyone who tries a username sees that account's details. The settings are stored in the panel database and are part of backups.
 
 ## REST API
 

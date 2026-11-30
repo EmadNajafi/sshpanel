@@ -2,7 +2,7 @@
 
 SSH clients such as NPV Tunnel and Rocket Tunnel show the server's banner while
 connecting. OpenSSH's Banner option takes no %u token, so each VPN account gets
-its own `Match Group sshvpn User NAME` block in SSHD_INCLUDE, which the managed
+its own `Match User NAME` block in SSHD_INCLUDE, which the managed
 block at the end of sshd_config includes. The block lists only existing VPN
 accounts, so unknown usernames and administrators get no banner.
 
@@ -233,7 +233,10 @@ def build_banners(settings, now=None):
 
 def include_content(usernames):
     return INCLUDE_HEADER + "".join(
-        f"Match Group {GROUP} User {name}\n    Banner {BANNER_DIR / (name + '.txt')}\n" for name in usernames
+        # Only VPN group members are listed. `Match User` alone keeps sshd's
+        # per-connection cost negligible: adding `Group` made sshd look up the
+        # group for every block (~60 ms per login with 182 accounts).
+        f"Match User {name}\n    Banner {BANNER_DIR / (name + '.txt')}\n" for name in usernames
     )
 
 
@@ -280,17 +283,23 @@ def apply_include(content):
         previous = None
     if previous == content:
         return False
+    def restore_previous():
+        write_file(SSHD_INCLUDE, INCLUDE_HEADER if previous is None else previous, 0o600)
+
     write_file(SSHD_INCLUDE, content, 0o600)
     check = subprocess.run(["/usr/sbin/sshd", "-t"], text=True, capture_output=True, timeout=15)
     if check.returncode:
-        if previous is None:
-            write_file(SSHD_INCLUDE, INCLUDE_HEADER, 0o600)
-        else:
-            write_file(SSHD_INCLUDE, previous, 0o600)
+        restore_previous()
         raise RuntimeError("SSH rejected the banner configuration; the previous one was kept.")
     if include_active():
         from sshvpn_port import reload_ssh
-        reload_ssh()
+        try:
+            reload_ssh()
+        except Exception:
+            # Put the old file back so the next run sees a change and retries
+            # the reload instead of assuming the new set is already live.
+            restore_previous()
+            raise
     return True
 
 
@@ -321,8 +330,22 @@ def sync(now=None):
 def save_settings(enabled, template, language):
     settings = validate_settings(enabled, template, language)
     with _locked():
+        try:
+            previous = SETTINGS.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            previous = None
         write_file(SETTINGS, json.dumps(settings, ensure_ascii=False) + "\n", 0o600)
-    return sync()
+    try:
+        return sync()
+    except Exception:
+        # The panel keeps its old settings when this fails; keep the helper in
+        # step so the next timer run does not apply the rejected settings.
+        with _locked():
+            if previous is None:
+                SETTINGS.unlink(missing_ok=True)
+            else:
+                write_file(SETTINGS, previous, 0o600)
+        raise
 
 
 def status(username=None):

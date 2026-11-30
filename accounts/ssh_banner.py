@@ -77,8 +77,16 @@ def save_banner(enabled, template, language):
 
 
 def push_banner():
-    """Re-apply the stored settings, for example after a full backup restore."""
-    call_helper("banner-set", **current_settings())
+    """Re-apply the stored settings, for example after a full backup restore.
+
+    If the settings cannot be read, banners are switched off rather than left
+    showing account details that the panel no longer reports as enabled.
+    """
+    try:
+        settings = current_settings()
+    except Exception:  # noqa: BLE001 - e.g. a database that is still being restored
+        settings = {"enabled": False, "template": DEFAULT_TEMPLATE, "language": "fa"}
+    call_helper("banner-set", **settings)
 
 
 def banner_state(preview_username=None):

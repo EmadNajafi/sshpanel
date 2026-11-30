@@ -109,6 +109,16 @@ class BannerSettingsTests(TestCase):
                 "backup_file": SimpleUploadedFile("b.tar.gz", b"x"), "confirm_replace": "yes"})
         self.assertEqual(helper.sets(), [{"enabled": True, "template": "{username}", "language": "en"}])
 
+    def test_restore_of_backup_without_banner_settings_turns_banners_off(self):
+        # An older backup has no banner row (restore migrates, leaving the table empty).
+        helper = FakeHelper()
+        with patch("accounts.ssh_banner.call_helper", side_effect=helper):
+            from .ssh_banner import push_banner
+            push_banner()
+            with patch("accounts.ssh_banner.SshBanner.objects.filter", side_effect=RuntimeError("db down")):
+                push_banner()
+        self.assertEqual([fields["enabled"] for fields in helper.sets()], [False, False])
+
 
 @override_settings(ALLOWED_HOSTS=["localhost"])
 class BannerApiTests(TestCase):
