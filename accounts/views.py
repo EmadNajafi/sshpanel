@@ -28,6 +28,7 @@ from .api_tokens import TokenError, create_token as create_api_token_record
 from .client_links import ConnectionHostError, client_links, connection_host, npv_link, qr_svg, rocket_link, save_connection_host
 from .models import ApiToken, AuditEvent, ClientConnection, PanelAppearance, VpnAccount, days_remaining, normalized_referral_code, referral_code_digest
 from .services import ProvisionError, call_helper, get_ssh_port
+from .ssh_banner import BannerError, banner_state, push_banner, save_banner
 from .secrets import decrypt_password, encrypt_password
 from .system_metrics import get_system_metrics
 
@@ -740,6 +741,21 @@ def save_connection_address(request):
 
 
 @staff_required
+@require_POST
+def save_ssh_banner(request):
+    try:
+        save_banner(request.POST.get("enabled") == "yes", request.POST.get("template", ""),
+                    request.POST.get("language", "fa"))
+    except BannerError as exc:
+        record(request, "server", "ssh-banner", False)
+        messages.error(request, str(exc))
+    else:
+        record(request, "server", "ssh-banner", True)
+        messages.success(request, "SSH banner settings saved.")
+    return redirect(reverse("settings_ssh") + "#ssh-banner")
+
+
+@staff_required
 @require_GET
 def panel_settings(request, section=None):
     context = {"section": section}
@@ -752,6 +768,7 @@ def panel_settings(request, section=None):
         context["connection_host"] = ClientConnection.objects.filter(pk=1).values_list("host", flat=True).first() or ""
         context["panel_host"] = settings.ALLOWED_HOSTS[0]
         context["udpgw_port"] = settings.VPN_UDPGW_PORT
+        context["banner"] = banner_state()
     elif section == "web":
         try:
             context["pending_web"] = json.loads(call_helper("web-status"))
@@ -923,6 +940,10 @@ def restore_backup(request):
     if result.get("type") == "users":
         messages.success(request, f"Imported {result['accounts']} users. Recovery backup: {result['recovery_backup']}.")
         return redirect("backup_settings")
+    try:
+        push_banner()  # Apply the SSH banner settings from the restored database.
+    except Exception:  # noqa: BLE001 - the panel restarts right after a restore.
+        pass
     # Restored administrator accounts and signing key take effect after restart.
     return render(request, "restore_complete.html", {"restored_accounts": result["accounts"]})
 

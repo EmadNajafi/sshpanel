@@ -9,8 +9,12 @@ class ProvisionError(Exception):
 _MISSING = object()
 
 
-def call_helper(action, username=None, password=None, *, expires_at=None, valid_days=None, max_connections=None, traffic_limit_bytes=None, enabled=None, port=None, web_path=None, web_port=None, domains=_MISSING):
+def call_helper(action, username=None, password=None, *, expires_at=None, valid_days=None, max_connections=None, traffic_limit_bytes=None, enabled=None, port=None, web_path=None, web_port=None, domains=_MISSING, template=None, language=None):
     payload = {}
+    if template is not None:
+        payload["template"] = template
+    if language is not None:
+        payload["language"] = language
     if username is not None:
         payload["username"] = username
     if password is not None:
@@ -39,7 +43,7 @@ def call_helper(action, username=None, password=None, *, expires_at=None, valid_
             input=json.dumps(payload), text=True, capture_output=True,
             # SSH port changes wait for sshd to re-bind and may roll back; never
             # cut them off halfway.
-            timeout=60 if action in {"port-stage", "port-finalize", "port-cancel"} else 15, check=False,
+            timeout=60 if action in {"port-stage", "port-finalize", "port-cancel", "banner-set"} else 15, check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ProvisionError("The account service is unavailable.") from exc

@@ -272,6 +272,8 @@ Notes on restoring:
 | `POST /settings/ssh/cancel` | full | Keep the original port. |
 | `GET /settings/web` | read | The panel address: path, port, TLS and URL. |
 | `PUT /settings/web` | full | `{"path": "/new-path", "port": 8443}` changes the panel address **and the API base URL** a few seconds after the response. The response contains `new_api_base`. |
+| `GET /settings/banner` | full | SSH login banner: `enabled`, `template`, `language`, `placeholders`, `include_active` (whether SSH loads the banners; `null` if unknown), `accounts` and `preview` (`{username, text}`). `?username=NAME` previews that account. |
+| `PUT /settings/banner` | full | `{"enabled": true, "template": "👤 {username}\n📅 {expiry}", "language": "fa"}`. Omitted fields keep their values. Placeholders: `{username}`, `{status}`, `{expiry}`, `{days_left}`, `{traffic_used}`, `{traffic_limit}`, `{traffic_left}`, `{max_connections}`. `language` sets the words and calendar of generated values (`fa`: Persian calendar). At most 2000 characters. |
 | `GET /settings/language` | read | Panel interface language. |
 | `PUT /settings/language` | full | `{"language": "fa"\|"en"}`. |
 | `PUT /settings/admin-password` | full | `{"current_password": "…", "new_password": "…"}` changes the password of the administrator who owns the token. |
