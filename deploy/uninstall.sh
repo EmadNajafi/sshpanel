@@ -106,10 +106,13 @@ Match Group sshvpn
     MaxSessions 0
     ForceCommand /usr/sbin/nologin
 """
+banner_include = "    Include /etc/sshvpn/ssh-banners.conf"
 if source.count(marker) != 1:
     raise SystemExit("Managed SSH block has changed; review sshd_config before uninstalling.")
 prefix, managed = source.split(marker, 1)
 managed_lines = (marker + managed).rstrip().splitlines()
+if managed_lines and managed_lines[-1] == banner_include:
+    managed_lines.pop()
 expected_lines = block.rstrip().splitlines()
 port_line = ""
 if len(managed_lines) == len(expected_lines) + 1 and managed_lines[0] == marker:
@@ -286,7 +289,8 @@ fi
 rm -rf -- /opt/ssh-vpn-panel /etc/sshvpn /var/lib/sshvpn-panel /var/lib/sshvpn /var/backups/sshvpn-panel
 rm -rf -- /run/sshvpn-policy
 rm -f -- /usr/local/sbin/sshvpnctl /usr/local/sbin/sshvpn-backup /usr/local/libexec/sshvpn-badvpn-udpgw \
-  /usr/local/sbin/sshvpn_policy.py /usr/local/sbin/sshvpn_port.py \
+  /usr/local/sbin/sshvpn_policy.py /usr/local/sbin/sshvpn_port.py /usr/local/sbin/sshvpn_banner.py \
+  /usr/local/sbin/sshvpn_user_import.py \
   /usr/local/sbin/sshvpn_usage.py /usr/local/sbin/sshvpn_sites.py /usr/local/sbin/sshvpn_web.py /usr/local/sbin/sshvpn-tls \
   /usr/local/sbin/sshvpn-authz /usr/local/sbin/sshvpn-install-pam-hook \
   /usr/local/sbin/sshvpn-configure-main-ssh

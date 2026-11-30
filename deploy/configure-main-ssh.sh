@@ -57,6 +57,20 @@ Match Group sshvpn
     ForceCommand /usr/sbin/nologin
 EOF
 fi
+# Per-user SSH banners (sshvpn_banner.py). The file is managed by the helper;
+# a missing or empty file is valid and shows no banner.
+banner_include='    Include /etc/sshvpn/ssh-banners.conf'
+if [[ ! -e /etc/sshvpn/ssh-banners.conf ]]; then
+  install -m 0600 -o root -g root /dev/null /etc/sshvpn/ssh-banners.conf
+fi
+if ! grep -Fqx "$banner_include" "$main"; then
+  last_line="$(grep -v '^[[:space:]]*$' "$main" | tail -n 1)"
+  if [[ "$last_line" == '    ForceCommand /usr/sbin/nologin' ]]; then
+    printf '%s\n' "$banner_include" >> "$main"
+  else
+    echo 'The managed SSH block is not at the end of sshd_config; SSH banners stay off.' >&2
+  fi
+fi
 rm -f "$deny"
 /usr/sbin/sshd -t
 

@@ -145,3 +145,16 @@ class PanelAppearance(models.Model):
     """Language shared by the panel, including the sign-in page on new devices."""
 
     language = models.CharField(max_length=2, choices=(("fa", "فارسی"), ("en", "English")), default="fa")
+
+
+class SshBanner(models.Model):
+    """Per-user SSH login banner settings (one row, pk=1).
+
+    The root helper renders one banner per VPN account from this template; SSH
+    apps such as NPV Tunnel and Rocket Tunnel show it while connecting.
+    """
+
+    enabled = models.BooleanField(default=False)
+    template = models.TextField(blank=True, default="")
+    language = models.CharField(max_length=2, choices=(("fa", "فارسی"), ("en", "English")), default="fa")
+    updated_at = models.DateTimeField(auto_now=True)

@@ -31,6 +31,7 @@ from .models import ApiToken, AuditEvent, ClientConnection, PanelAppearance, Vpn
 from .password_policy import is_default_password
 from .secrets import decrypt_password
 from .system_metrics import get_system_metrics
+from .ssh_banner import BannerError, banner_state, current_settings as current_banner_settings, push_banner, save_banner
 
 
 logger = logging.getLogger(__name__)
@@ -769,6 +770,10 @@ def backups_restore(context):
         context.audit("server", "import", True)
         return {"type": "users", "imported_accounts": result["accounts"],
                 "recovery_backup": result.get("recovery_backup")}
+    try:
+        push_banner()  # Apply the SSH banner settings from the restored database.
+    except Exception:  # noqa: BLE001 - the panel restarts right after a restore.
+        pass
     return {"type": "full", "restored_accounts": result["accounts"],
             "note": "The panel restarts in a few seconds. API tokens now come from the restored backup."}
 
@@ -906,6 +911,39 @@ def connection_set(context):
         raise ops.OperationError(str(exc), fields={"host": "invalid"}) from exc
     context.audit("server", "connection-host", True)
     return connection_address_state()
+
+
+def banner_response(state):
+    return {key: state[key] for key in ("enabled", "template", "language", "placeholders", "include_active",
+                                        "accounts", "preview")}
+
+
+@route("settings/banner", "GET", FULL,
+       "Per-user SSH login banner shown by SSH apps while connecting, with a preview. Query: username (optional, "
+       "preview for that account).", "Settings")
+def banner_get(context):
+    username = context.request.GET.get("username") or None
+    if username is not None and not VpnAccount.objects.filter(username=username).exists():
+        raise ops.OperationError("Account not found.", status=404, code="not_found")
+    return banner_response(banner_state(username))
+
+
+@route("settings/banner", "PUT", FULL,
+       "Set the SSH login banner. Body: enabled (bool), template (text with placeholders), language (fa|en, "
+       "for generated values). Omitted fields keep their current value.", "Settings")
+def banner_set(context):
+    only_fields(context.body, "enabled", "template", "language")
+    current = current_banner_settings()
+    try:
+        save_banner(context.body.get("enabled", current["enabled"]), context.body.get("template", current["template"]),
+                    context.body.get("language", current["language"]))
+    except BannerError as exc:
+        context.audit("server", "ssh-banner", False)
+        if exc.field:
+            raise ops.OperationError(str(exc), fields={exc.field: "invalid"}) from exc
+        raise ops.OperationError(str(exc), status=502, code="helper_failed") from exc
+    context.audit("server", "ssh-banner", True)
+    return banner_response(banner_state())
 
 
 @route("settings/language", "GET", READ, "Panel interface language.", "Settings")

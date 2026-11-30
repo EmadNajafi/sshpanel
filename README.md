@@ -126,6 +126,12 @@ Links for both apps also appear:
 
 **Settings → SSH access → Connection address for users** sets the domain or IP address clients connect to, for example a domain pointing at this server. It is used in copied connection details, app import links, the bot and the API. Leave it blank to use the panel address.
 
+## SSH banner (account details in VPN apps)
+
+**Settings → SSH access → SSH banner** shows each VPN user their own account details while connecting in apps such as NPV Tunnel and Rocket Tunnel. Write the text with placeholders — `{username}`, `{status}`, `{expiry}`, `{days_left}`, `{traffic_used}`, `{traffic_limit}`, `{traffic_left}`, `{max_connections}` — and choose whether generated values are Persian (Persian calendar dates) or English. Days left follow the dashboard's Tehran calendar-day count.
+
+Each account gets its own banner file in `/etc/sshvpn/banners/`, refreshed every minute by `sshvpn-policy.timer`; `/etc/sshvpn/ssh-banners.conf` has one `Match User NAME` block per VPN account and is included at the end of the managed block in `sshd_config`. Usernames that do not exist and administrators get no banner. SSH is reloaded only when accounts are added or removed, and a configuration that `sshd -t` rejects is rolled back. SSH sends the banner before checking the password, so anyone who tries a username sees that account's details. The settings are stored in the panel database and are part of backups.
+
 ## REST API
 
 Other applications can manage the panel through a JSON API at `PANEL_URL/api/v1/`. Create a bearer token in **Settings → API**.

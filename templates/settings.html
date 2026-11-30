@@ -110,6 +110,26 @@
           </form>
         {% endif %}
       </section>
+      <section id="ssh-banner" class="panel settings-section">
+        <div class="settings-section-head">
+          <span class="settings-section-icon settings-icon-blue" aria-hidden="true">02</span>
+          <div><p class="eyebrow">VPN APPS</p><h2>SSH banner</h2><p>Each VPN user sees their own account details in apps such as NPV Tunnel and Rocket Tunnel while connecting.</p></div>
+        </div>
+        <div class="settings-current-port"><div><span class="settings-detail-label">STATUS</span><strong>{% if banner.enabled %}On{% else %}Off{% endif %}</strong></div>{% if banner.enabled and banner.accounts is not None %}<span class="settings-live-badge"><span class="status-dot"></span> {{ banner.accounts }} users</span>{% endif %}</div>
+        {% if banner.include_active is False %}<div class="settings-callout"><strong>SSH banners are not connected</strong><p>Run the panel update from the server menu so SSH loads the banner file.</p></div>{% endif %}
+        <form method="post" action="{% url 'save_ssh_banner' %}" class="settings-stack-form ssh-banner-form">{% csrf_token %}
+          <div class="ssh-banner-toggle"><label><input type="checkbox" name="enabled" value="yes" {% if banner.enabled %}checked{% endif %}> <span>Show the SSH banner</span></label></div>
+          <div><label for="ssh-banner-template">Banner text</label><textarea id="ssh-banner-template" name="template" rows="8" maxlength="2000" dir="auto">{{ banner.template }}</textarea>
+            <span class="helptext">Placeholders: {% for name in banner.placeholders %}<code dir="ltr">{{ "{" }}{{ name }}{{ "}" }}</code>{% if not forloop.last %} {% endif %}{% endfor %}</span></div>
+          <div><label for="ssh-banner-language">Language of generated values</label><select id="ssh-banner-language" name="language"><option value="fa" {% if banner.language == 'fa' %}selected{% endif %}>فارسی</option><option value="en" {% if banner.language == 'en' %}selected{% endif %}>English</option></select>
+            <span class="helptext">Used for dates, statuses and words such as Unlimited. Persian dates use the Persian calendar.</span></div>
+          <p class="settings-field-note">The banner is sent before the password is checked, so anyone who tries a username sees that account's details. Users who do not exist and administrators get no banner. Details refresh every minute.</p>
+          <div><button class="button button-primary" type="submit">Save banner</button></div>
+        </form>
+        {% if banner.enabled and banner.preview %}
+          <div class="ssh-banner-preview"><span class="settings-detail-label">PREVIEW FOR <bdi dir="ltr">{{ banner.preview.username }}</bdi></span><pre dir="auto">{{ banner.preview.text }}</pre></div>
+        {% endif %}
+      </section>
       {% endif %}
 
       {% if section == 'web' %}

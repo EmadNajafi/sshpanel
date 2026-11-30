@@ -15,6 +15,7 @@ from sshvpn_policy import (
 )
 from sshvpn_port import current_port, current_state, stage_port, finalize_port, cancel_port
 from sshvpn_web import stage_change as stage_web_change, status as web_status
+from sshvpn_banner import save_settings as save_banner_settings, status as banner_status, sync as sync_banners
 from sshvpn_usage import read_totals as read_usage_totals, snapshot as usage_snapshot, reset_account as reset_usage_account, remove_account as remove_usage_account
 
 
@@ -149,9 +150,9 @@ def enforce_egress_isolation():
         run("/usr/sbin/nft", "-f", str(EGRESS_RULES))
 
 
-def read_request():
-    body = sys.stdin.read(4097)
-    if len(body) > 4096:
+def read_request(limit=4096):
+    body = sys.stdin.read(limit + 1)
+    if len(body) > limit:
         raise ValueError("Request is too large.")
     return json.loads(body)
 
@@ -159,7 +160,7 @@ def read_request():
 def main():
     if os.geteuid() != 0:
         return fail("Root privileges are required.")
-    if len(sys.argv) != 2 or sys.argv[1] not in ALLOWED | {"seed-legacy", "sweep", "disconnect-all", "port-current", "port-stage", "port-finalize", "port-cancel", "port-status", "web-stage", "web-status", "usage-status", "usage-snapshot", "usage-sync", "policy-status"}:
+    if len(sys.argv) != 2 or sys.argv[1] not in ALLOWED | {"seed-legacy", "sweep", "disconnect-all", "port-current", "port-stage", "port-finalize", "port-cancel", "port-status", "web-stage", "web-status", "usage-status", "usage-snapshot", "usage-sync", "policy-status", "banner-status", "banner-set", "banner-sync"}:
         return fail("Invalid action.")
     try:
         if sys.argv[1] == "seed-legacy":
@@ -168,6 +169,26 @@ def main():
         if sys.argv[1] == "sweep":
             enforce_egress_isolation()
             sweep_expired_accounts()
+            try:
+                # Banners are informational; never let them stop enforcement.
+                sync_banners()
+            except Exception as exc:  # noqa: BLE001
+                print(f"SSH banner update failed: {exc}", file=sys.stderr)
+            return 0
+        if sys.argv[1] == "banner-status":
+            body = read_request()
+            print(json.dumps(banner_status(body.get("username") if isinstance(body, dict) else None),
+                             ensure_ascii=False))
+            return 0
+        if sys.argv[1] == "banner-set":
+            # A Persian template with emoji is JSON-escaped to several bytes per character.
+            body = read_request(65536)
+            if not isinstance(body, dict):
+                raise ValueError("Invalid request.")
+            print(json.dumps(save_banner_settings(body.get("enabled"), body.get("template"), body.get("language", "fa"))))
+            return 0
+        if sys.argv[1] == "banner-sync":
+            print(json.dumps(sync_banners()))
             return 0
         if sys.argv[1] == "disconnect-all":
             disconnect_all_accounts()

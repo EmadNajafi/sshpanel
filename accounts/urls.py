@@ -20,6 +20,7 @@ urlpatterns = [
     path("accounts/<int:pk>/password-view/", views.account_password, name="account_password"),
     path("accounts/<int:pk>/npv/", views.account_npv, name="account_npv"),
     path("settings/connection-address/", views.save_connection_address, name="save_connection_address"),
+    path("settings/ssh-banner/", views.save_ssh_banner, name="save_ssh_banner"),
     path("settings/", views.panel_settings, name="panel_settings"),
     path("settings/language/", views.set_panel_language, name="set_panel_language"),
     path("settings/ssh/", views.panel_settings, {"section": "ssh"}, name="settings_ssh"),
