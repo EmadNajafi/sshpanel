@@ -743,6 +743,14 @@ class AccountViewsTests(TestCase):
 
     @patch("accounts.views.get_system_metrics", return_value={})
     @patch("accounts.views.get_account_usage", return_value={})
+    def test_dashboard_gives_copied_details_the_udpgw_port(self, usage, metrics):
+        with patch("accounts.views.get_ssh_port", return_value=5656):
+            page = self.client.get(reverse("dashboard"))
+        from django.conf import settings as django_settings
+        self.assertContains(page, f'data-ssh-port="5656" data-udpgw-port="{django_settings.VPN_UDPGW_PORT}"')
+
+    @patch("accounts.views.get_system_metrics", return_value={})
+    @patch("accounts.views.get_account_usage", return_value={})
     def test_dashboard_shows_remaining_days_and_keeps_exact_expiry_for_copy(self, usage, metrics):
         future = timezone.now() + timedelta(days=3)  # whole calendar days in Tehran time
         VpnAccount.objects.create(username="future", created_by=self.staff, expires_at=future)
