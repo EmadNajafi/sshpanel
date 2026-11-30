@@ -46,23 +46,34 @@ PLACEHOLDERS = ("username", "status", "expiry", "days_left", "traffic_used", "tr
 INCLUDE_HEADER = "# Managed by sshvpn-panel: per-user SSH banners. Do not edit.\n"
 
 DEFAULT_TEMPLATE = (
+    "کاربر: {username}\n"
+    "وضعیت: {status}\n"
+    "انقضا: {expiry}\n"
+    "روز باقی‌مانده: {days_left}\n"
+    "مصرف: {traffic_used} از {traffic_limit}\n"
+    "حداکثر اتصال: {max_connections}\n"
+)
+
+# Earlier default texts. Settings that still use one are shown with the current
+# default, so servers that never customised the text follow the new default.
+LEGACY_DEFAULTS = (
     "👤 کاربر: {username}\n"
     "📌 وضعیت: {status}\n"
     "📅 انقضا: {expiry}\n"
     "⏳ روز باقی‌مانده: {days_left}\n"
     "📊 مصرف: {traffic_used} از {traffic_limit}\n"
-    "🔌 حداکثر اتصال: {max_connections}\n"
+    "🔌 حداکثر اتصال: {max_connections}\n",
 )
 
 WORDS = {
     "fa": {
-        "unlimited": "نامحدود", "unknown": "نامشخص", "active": "فعال", "disabled": "غیرفعال",
-        "expired": "منقضی شده", "exhausted": "حجم تمام شده", "waiting": "در انتظار اولین اتصال",
+        "unlimited": "نامحدود", "unknown": "نامشخص", "active": "✅ فعال", "disabled": "❌ غیرفعال",
+        "expired": "❌ منقضی شده", "exhausted": "❌ حجم تمام شده", "waiting": "✅ در انتظار اولین اتصال",
         "after_first": "{days} روز پس از اولین اتصال",
     },
     "en": {
-        "unlimited": "Unlimited", "unknown": "Unknown", "active": "Active", "disabled": "Disabled",
-        "expired": "Expired", "exhausted": "Traffic exhausted", "waiting": "Awaiting first connection",
+        "unlimited": "Unlimited", "unknown": "Unknown", "active": "✅ Active", "disabled": "❌ Disabled",
+        "expired": "❌ Expired", "exhausted": "❌ Traffic exhausted", "waiting": "✅ Awaiting first connection",
         "after_first": "{days} days after first connection",
     },
 }
@@ -123,7 +134,8 @@ def validate_settings(enabled, template, language):
 def load_settings():
     try:
         data = json.loads(SETTINGS.read_text(encoding="utf-8"))
-        return validate_settings(data["enabled"], data["template"], data["language"])
+        template = DEFAULT_TEMPLATE if data["template"] in LEGACY_DEFAULTS else data["template"]
+        return validate_settings(data["enabled"], template, data["language"])
     except FileNotFoundError:
         return {"enabled": False, "template": DEFAULT_TEMPLATE, "language": "fa"}
 

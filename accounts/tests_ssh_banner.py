@@ -14,7 +14,7 @@ from .ssh_banner import DEFAULT_TEMPLATE
 
 
 STATUS = {"enabled": True, "template": "x", "language": "fa", "include_active": True, "accounts": 2,
-          "placeholders": [], "preview": {"username": "ali", "text": "👤 کاربر: ali\n📅 انقضا: 1405/10/05\n"}}
+          "placeholders": [], "preview": {"username": "ali", "text": "کاربر: ali\nانقضا: 1405/10/05\n"}}
 
 
 class FakeHelper:
@@ -60,7 +60,7 @@ class BannerSettingsTests(TestCase):
         page = self.get_page()
         self.assertContains(page, 'id="ssh-banner"')
         self.assertContains(page, "{username}")
-        self.assertContains(page, "📊 مصرف: {traffic_used} از {traffic_limit}")  # default text in the textarea
+        self.assertContains(page, "مصرف: {traffic_used} از {traffic_limit}")  # default text in the textarea
         self.assertNotContains(page, "1405/10/05")  # no preview while off
 
     def test_page_shows_preview_when_on(self):
@@ -108,6 +108,19 @@ class BannerSettingsTests(TestCase):
             self.client.post(reverse("restore_backup"), {
                 "backup_file": SimpleUploadedFile("b.tar.gz", b"x"), "confirm_replace": "yes"})
         self.assertEqual(helper.sets(), [{"enabled": True, "template": "{username}", "language": "en"}])
+
+    def test_stored_old_default_is_migrated_and_shown_as_new_default(self):
+        from importlib import import_module
+        from django.apps import apps as django_apps
+        from .ssh_banner import LEGACY_DEFAULTS, current_settings
+        migration = import_module("accounts.migrations.0016_ssh_banner_plain_default")
+        SshBanner.objects.create(pk=1, enabled=True, template=LEGACY_DEFAULTS[0], language="fa")
+        self.assertEqual(current_settings()["template"], DEFAULT_TEMPLATE)
+        migration.forwards(django_apps, None)
+        self.assertEqual(SshBanner.objects.get(pk=1).template, DEFAULT_TEMPLATE)
+        SshBanner.objects.filter(pk=1).update(template="my own text {username}")
+        migration.forwards(django_apps, None)
+        self.assertEqual(SshBanner.objects.get(pk=1).template, "my own text {username}")
 
     def test_restore_of_backup_without_banner_settings_turns_banners_off(self):
         # An older backup has no banner row (restore migrates, leaving the table empty).
