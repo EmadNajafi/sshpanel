@@ -195,17 +195,26 @@
         // HTTP panels use the selection based browser fallback below.
       }
     }
+    // An open modal dialog makes the rest of the page inert, so a helper field
+    // outside it cannot be selected and nothing would be copied.
+    const openDialogs = [...document.querySelectorAll("dialog[open]")];
+    const container = openDialogs[openDialogs.length - 1] || document.body;
+    const previousFocus = document.activeElement;
     const textarea = document.createElement("textarea");
     textarea.value = value;
     textarea.setAttribute("readonly", "");
     textarea.style.position = "fixed";
+    textarea.style.top = "0";
+    textarea.style.left = "0";
     textarea.style.opacity = "0";
-    document.body.append(textarea);
+    container.append(textarea);
     textarea.focus();
     textarea.select();
+    textarea.setSelectionRange(0, value.length);
     let copied = false;
     try { copied = document.execCommand("copy"); } catch (_error) { /* show manual fallback */ }
     textarea.remove();
+    previousFocus?.focus?.();
     return copied;
   }
 
@@ -236,6 +245,7 @@
         const details = [
           `${t("Host")}: ${document.querySelector("[data-ssh-host]")?.dataset.sshHost || window.location.hostname}`,
           `${t("SSH port")}: ${document.querySelector("[data-ssh-port]").dataset.sshPort}`,
+          `${t("UDPGW port")}: ${document.querySelector("[data-udpgw-port]").dataset.udpgwPort}`,
           `${t("Username")}: ${row.dataset.accountUsername}`,
           `${t("Password")}: ${password}`,
           row.dataset.validDays ? `شروع اعتبار: اولین اتصال موفق (${row.dataset.validDays} روز)` :

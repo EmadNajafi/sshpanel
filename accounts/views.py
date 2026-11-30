@@ -155,6 +155,7 @@ def dashboard(request):
         "bulk_create_form": BulkCreateAccountForm(),
         "bulk_create_token": bulk_token,
         "vpn_ssh_port": get_ssh_port(),
+        "vpn_udpgw_port": settings.VPN_UDPGW_PORT,
         "vpn_host": connection_host(),
     })
 
@@ -353,7 +354,7 @@ def bulk_create_accounts(request):
                                           settings.VPN_UDPGW_PORT)
     response = render(request, "bulk_create_result.html", {
         "created": created, "requested": data["count"], "failure": failure,
-        "vpn_ssh_port": ssh_port, "panel_host": host,
+        "vpn_ssh_port": ssh_port, "vpn_udpgw_port": settings.VPN_UDPGW_PORT, "panel_host": host,
         "traffic_gb": data["traffic_gb"], "max_connections": data["max_connections"],
     })
     response["Cache-Control"] = "no-store, private"

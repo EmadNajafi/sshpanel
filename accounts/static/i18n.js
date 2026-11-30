@@ -321,7 +321,7 @@
     "Restore this archive? A full backup replaces panel data and administrators; a users archive adds users. A recovery copy is created first.": "این فایل بازیابی شود؟ بکاپ کامل داده‌ها و مدیران را جایگزین می‌کند؛ فایل کاربران فقط کاربران را اضافه می‌کند. ابتدا نسخهٔ بازیابی ساخته می‌شود.",
     "Restore this saved backup? Current panel data and administrators will be replaced. A recovery copy is created first.": "این بکاپ ذخیره‌شده بازیابی شود؟ داده‌ها و مدیران فعلی پنل جایگزین می‌شوند. ابتدا نسخهٔ بازیابی ساخته می‌شود.",
     "Remove this backup permanently from the server?": "این بکاپ برای همیشه از سرور حذف شود؟",
-    "Host": "هاست", "SSH port": "پورت SSH", "Connection limit": "سقف اتصال",
+    "Host": "هاست", "SSH port": "پورت SSH", "UDPGW port": "پورت UDPGW", "Connection limit": "سقف اتصال",
     "Copy connection details": "کپی اطلاعات اتصال",
     "Traffic limit": "سقف ترافیک", "Referral code": "کد معرف",
     "Could not load password": "رمز عبور بارگذاری نشد.",

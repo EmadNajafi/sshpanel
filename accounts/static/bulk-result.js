@@ -11,11 +11,12 @@
   }));
   const host = panel.dataset.host;
   const port = panel.dataset.port;
+  const udpgwPort = panel.dataset.udpgwPort;
   const connections = panel.dataset.connections === "0" ? (window.panelT || ((value) => value))("Unlimited") : panel.dataset.connections;
   const traffic = panel.dataset.traffic;
   const t = window.panelT || ((value) => value);
   const details = rows.map((row) =>
-    `${t("Host")}: ${host}\n${t("SSH port")}: ${port}\n${t("Username")}: ${row.username}\n${t("Password")}: ${row.password}\n${t("Expiry")}: ${row.expiry}\n${t("Connection limit")}: ${connections}\n${t("Traffic limit")}: ${traffic}\n${t("Referral text")}: ${row.referralText}` +
+    `${t("Host")}: ${host}\n${t("SSH port")}: ${port}\n${t("UDPGW port")}: ${udpgwPort}\n${t("Username")}: ${row.username}\n${t("Password")}: ${row.password}\n${t("Expiry")}: ${row.expiry}\n${t("Connection limit")}: ${connections}\n${t("Traffic limit")}: ${traffic}\n${t("Referral text")}: ${row.referralText}` +
     (row.npvLink ? `\nNPV Tunnel: ${row.npvLink}` : "") +
     (row.rocketLink ? `\nRocket Tunnel: ${row.rocketLink}` : "")
   ).join("\n\n");
