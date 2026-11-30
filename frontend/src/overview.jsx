@@ -82,6 +82,10 @@ function initialMetric(element, name) {
   };
 }
 
+// The metrics request only reads /proc (about 2 ms); CPU is measured over the
+// time since the previous request, so each value covers this interval.
+const LIVE_INTERVAL_MS = 3000;
+
 function ServerResources({ element }) {
   const [metrics, setMetrics] = useState(() => ({
     cpu: initialMetric(element, "cpu"),
@@ -91,8 +95,13 @@ function ServerResources({ element }) {
 
   useEffect(() => {
     let active = true;
+    let loading = false;
+    // Live while someone can see it: the desktop sidebar, or the mobile menu
+    // when open. Hidden copies and background tabs send no requests.
+    const visible = () => !document.hidden && element.getClientRects().length > 0;
     const refresh = async () => {
-      if (document.hidden) return;
+      if (loading || !visible()) return;
+      loading = true;
       try {
         const response = await fetch(element.dataset.metricsUrl, {
           credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store",
@@ -100,16 +109,19 @@ function ServerResources({ element }) {
         if (!response.ok) return;
         const next = await response.json();
         if (active) setMetrics(next);
-      } catch (_) { /* Keep the last reading during a network interruption. */ }
+      } catch (_) { /* Keep the last reading during a network interruption. */ } finally {
+        loading = false;
+      }
     };
     refresh();
-    window.addEventListener("sshvpn:menu-open", refresh);
-    const timer = window.setInterval(() => {
-      if (document.getElementById("panel-menu")?.open) refresh();
-    }, 15000);
+    const onMenuOpen = () => window.setTimeout(refresh, 50);  // after the dialog is shown
+    window.addEventListener("sshvpn:menu-open", onMenuOpen);
+    document.addEventListener("visibilitychange", refresh);
+    const timer = window.setInterval(refresh, LIVE_INTERVAL_MS);
     return () => {
       active = false;
-      window.removeEventListener("sshvpn:menu-open", refresh);
+      window.removeEventListener("sshvpn:menu-open", onMenuOpen);
+      document.removeEventListener("visibilitychange", refresh);
       window.clearInterval(timer);
     };
   }, [element]);

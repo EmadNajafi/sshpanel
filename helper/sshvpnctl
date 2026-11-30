@@ -13,10 +13,77 @@ from sshvpn_policy import (
     GROUP, POLICY_DIR, USERNAME, getspnam, lease_path, policy_path, read_policy,
     seed_legacy_accounts, set_password_hash, write_policy,
 )
-from sshvpn_port import current_port, current_state, stage_port, finalize_port, cancel_port
-from sshvpn_web import stage_change as stage_web_change, status as web_status
-from sshvpn_banner import save_settings as save_banner_settings, status as banner_status, sync as sync_banners
-from sshvpn_usage import read_totals as read_usage_totals, snapshot as usage_snapshot, reset_account as reset_usage_account, remove_account as remove_usage_account
+
+# Every call is a new process, so heavier modules are loaded only by the actions
+# that use them (sshvpn_web alone pulls in ssl, about 80 ms per call).
+def current_port():
+    from sshvpn_port import current_port as action
+    return action()
+
+
+def current_state():
+    from sshvpn_port import current_state as action
+    return action()
+
+
+def stage_port(port):
+    from sshvpn_port import stage_port as action
+    return action(port)
+
+
+def finalize_port():
+    from sshvpn_port import finalize_port as action
+    return action()
+
+
+def cancel_port():
+    from sshvpn_port import cancel_port as action
+    return action()
+
+
+def stage_web_change(path, port):
+    from sshvpn_web import stage_change as action
+    return action(path, port)
+
+
+def web_status():
+    from sshvpn_web import status as action
+    return action()
+
+
+def save_banner_settings(enabled, template, language):
+    from sshvpn_banner import save_settings as action
+    return action(enabled, template, language)
+
+
+def banner_status(username=None):
+    from sshvpn_banner import status as action
+    return action(username)
+
+
+def sync_banners():
+    from sshvpn_banner import sync as action
+    return action()
+
+
+def read_usage_totals(username=None):
+    from sshvpn_usage import read_totals as action
+    return action(username)
+
+
+def usage_snapshot(include_transports=True):
+    from sshvpn_usage import snapshot as action
+    return action(include_transports=include_transports)
+
+
+def reset_usage_account(username):
+    from sshvpn_usage import reset_account as action
+    return action(username)
+
+
+def remove_usage_account(username):
+    from sshvpn_usage import remove_account as action
+    return action(username)
 
 
 ALLOWED = {"create", "disable", "enable", "delete", "password", "update", "usage-reset"}
@@ -92,12 +159,13 @@ def sweep_expired_accounts():
     if not POLICY_DIR.exists():
         return
     current_usage = None
+    running = running_uids()
     for path in POLICY_DIR.glob("*.json"):
         username = path.stem
         if not USERNAME.fullmatch(username):
             continue
         try:
-            managed_user(username, grp.getgrnam(GROUP).gr_gid)
+            user = managed_user(username, grp.getgrnam(GROUP).gr_gid)
             policy = read_policy(username)
         except (KeyError, ValueError, FileNotFoundError):
             continue
@@ -120,7 +188,35 @@ def sweep_expired_accounts():
         if expired or exhausted:
             if expired and not getspnam(username).sp_pwdp.startswith("!"):
                 run("/usr/sbin/usermod", "--lock", username)
-            run("/usr/bin/pkill", "-KILL", "-u", username, ok=(0, 1))
+            if running is None or user.pw_uid in running:
+                run("/usr/bin/pkill", "-KILL", "-u", username, ok=(0, 1))
+
+
+def running_uids():
+    """Effective UIDs that own a process, or None if /proc cannot be read.
+
+    Read from /proc/PID/status: sshd makes session processes non-dumpable,
+    which makes /proc/PID itself owned by root. The sweep uses this to skip
+    `pkill` for expired accounts without processes; it ran every minute for
+    each of them and cost about a second of CPU per run.
+    """
+    uids = set()
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return None
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/status", encoding="ascii", errors="replace") as status:
+                for line in status:
+                    if line.startswith("Uid:"):
+                        uids.add(int(line.split()[2]))
+                        break
+        except (OSError, ValueError, IndexError):
+            continue  # The process ended meanwhile.
+    return uids
 
 
 def disconnect_all_accounts():
