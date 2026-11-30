@@ -415,7 +415,9 @@
     }
   }
   refreshUsage();
-  window.setInterval(refreshUsage, 15000);
+  window.setInterval(refreshUsage, 15000);  // Skipped while the tab is hidden.
+  // Catch up as soon as a background tab is shown again.
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshUsage(); });
 
   const sessionsDialog = document.getElementById("sessions-dialog");
   usagePanel.addEventListener("click", async (event) => {

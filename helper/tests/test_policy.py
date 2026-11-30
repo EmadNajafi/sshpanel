@@ -289,6 +289,47 @@ class QuotaSweepTests(unittest.TestCase):
             run.assert_called_once_with("/usr/bin/pkill", "-KILL", "-u", "alice", ok=(0, 1))
             snapshot.assert_not_called()
 
+    def sweep_expired(self, running):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            (directory / "alice.json").write_text("{}")
+            with patch.object(ctl, "POLICY_DIR", directory), \
+                 patch.object(ctl, "managed_user", return_value=types.SimpleNamespace(pw_uid=1500)), \
+                 patch.object(ctl.grp, "getgrnam", return_value=types.SimpleNamespace(gr_gid=1001), create=True), \
+                 patch.object(ctl, "read_policy", return_value={"expires_at": 1, "traffic_limit_bytes": None}), \
+                 patch.object(ctl, "getspnam", return_value=types.SimpleNamespace(sp_pwdp="!locked")), \
+                 patch.object(ctl, "running_uids", return_value=running), \
+                 patch.object(ctl, "run") as run:
+                ctl.sweep_expired_accounts()
+        return [call.args for call in run.call_args_list]
+
+    def test_expired_account_without_processes_starts_no_pkill(self):
+        self.assertEqual(self.sweep_expired({0, 33}), [])
+
+    def test_expired_account_with_processes_is_disconnected(self):
+        self.assertEqual(self.sweep_expired({0, 1500}), [("/usr/bin/pkill", "-KILL", "-u", "alice")])
+
+    def test_unreadable_proc_still_disconnects(self):
+        self.assertEqual(self.sweep_expired(None), [("/usr/bin/pkill", "-KILL", "-u", "alice")])
+
+
+class HelperStartupTests(unittest.TestCase):
+    def test_web_and_banner_modules_load_only_when_needed(self):
+        # Every helper call is a new process; sshvpn_web pulls in ssl (~80 ms).
+        script = (
+            "import sys, types, importlib.machinery\n"
+            "for name in ('fcntl', 'grp', 'pwd'):\n"
+            "    try: __import__(name)\n"
+            "    except ImportError: sys.modules[name] = types.ModuleType(name)\n"
+            f"sys.path.insert(0, {str(Path(ctl.__file__).parent)!r})\n"
+            f"importlib.machinery.SourceFileLoader('ctl', {ctl.__file__!r}).load_module()\n"
+            "print(sorted(name for name in ('sshvpn_web', 'sshvpn_banner', 'sshvpn_usage', 'sshvpn_port', 'ssl')"
+            " if name in sys.modules))\n"
+        )
+        import subprocess as sp
+        output = sp.run([sys.executable, "-c", script], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(output.strip(), "[]")
+
 
 if __name__ == "__main__":
     unittest.main()
